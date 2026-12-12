@@ -103,5 +103,21 @@ test('full-body plan can shift independently and counts only its own distinct wo
  assert.equal(scheduleKey('full-body',id),'training-schedule:full-body:'+id);
  assert.deepEqual(weekProgress(trainingPlans['full-body'],[{workoutId:'push'},{workoutId:'full-body-a'},{workoutId:'full-body-a'}]),{completed:1,other:1});
  assert.equal(trainingPlans['full-body'].workouts.length,3);
- assert(trainingPlans['full-body'].workouts.every(w=>w.exercises.length===4&&w.exercises.reduce((n,e)=>n+e.sets,0)===10));
+ assert.deepEqual(trainingPlans['full-body'].workouts.map(w=>[w.exercises.length,w.exercises.reduce((n,e)=>n+e.sets,0)]),[[5,12],[4,10],[5,12]]);
+});
+
+test('the band crunch is a reps-only core finisher for A, C and Lower, without replacing the historical exercise ID', async()=>{
+ const {allWorkouts}=await import('../src/program.js');
+ const byId=id=>allWorkouts.find(w=>w.id===id).exercises;
+ for(const [id,sets] of [['full-body-a',2],['full-body-c',2],['lower',3]]){
+  const plan=byId(id);
+  const crunch=plan.at(-1);
+  assert.equal(plan.filter(e=>e.muscle==='Core').length,1);
+  assert.deepEqual([crunch.id,crunch.sets,crunch.minReps,crunch.maxReps,crunch.equipment],['kneeling-band-crunch',sets,10,15,'Resistance band']);
+  const advice=getRecommendation(crunch,[],id);
+  assert.equal(advice.weight,null);
+ }
+ assert.equal(byId('full-body-b').some(e=>e.muscle==='Core'),false);
+ assert.equal(byId('legs').at(-1).id,'plank');
+ assert.equal(exercises.reverseCrunch.id,'reverse-crunch');
 });

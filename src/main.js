@@ -471,7 +471,7 @@ function renderWorkout() {
 function weightLabel(exercise) {
   switch (exercise.weightMode) {
     case 'bodyweight':
-      return 'Bodyweight';
+      return exercise.equipment === 'Resistance band' ? 'Resistance band' : 'Bodyweight';
     case 'single-dumbbell':
       return 'Single dumbbell';
     case 'per-side':
@@ -809,7 +809,7 @@ function renderExercise(exercise, session) {
           </span>
 
           ${bodyweight
-            ? '<span class="muted" style="font-size:12px">BW</span>'
+            ? `<span class="muted" style="font-size:12px">${exercise.equipment==='Resistance band'?'Band':'BW'}</span>`
             : `
               <input
                 type="number"
@@ -930,7 +930,7 @@ function renderFocusSet(session){
  return `<section class="section focus-card training-stage" aria-label="Current set">
   <div class="stage-label"><span class="eyebrow stage-live">Current set</span><span class="eyebrow stage-next">Up next</span><span class="stage-set">${index+1}<span> / ${exercise.logs.length}</span></span></div>
   <h2 id="focus-heading" tabindex="-1">${safeNote(exercise.name)}</h2>
-  <p class="stage-prescription">${prescription} ${unit.toLowerCase()}<span aria-hidden="true"> / </span><span>${bodyweight?'Bodyweight':'Target range'}</span></p>
+  <p class="stage-prescription">${prescription} ${unit.toLowerCase()}<span aria-hidden="true"> / </span><span>${bodyweight?weightLabel(exercise):'Target range'}</span></p>
   <div id="focus-rest" data-next="Set ${index+1} of ${exercise.logs.length}"></div>
   <div class="focus-entry stack">
     <div class="stage-entry-label"><span>Log this set</span>${previous?`<span>Last: <strong>${bodyweight?'':previous.weight+' lb × '}${previous.reps} ${unit.toLowerCase()}</strong></span>`:''}</div>
@@ -1029,7 +1029,7 @@ function historySetRow(session,exercise,set,index){
  const bodyweight=exercise.weightMode==='bodyweight',unit=exercise.unit==='seconds'?'Seconds':'Reps';
  const label='Set '+(index+1);
  if(!set.completed)return `<div class="history-set-unlogged"><span>${label}</span><span>Not logged</span></div>`;
- const result=(bodyweight?'Bodyweight':(set.weight??'—')+' lb')+' × '+(set.reps??'—')+' '+unit.toLowerCase();
+ const result=(bodyweight?weightLabel(exercise):(set.weight??'—')+' lb')+' × '+(set.reps??'—')+' '+unit.toLowerCase();
  return `<details class="history-set" data-history-index="${index}" data-history-exercise="${safeNote(exercise.id)}">
   <summary aria-label="Correct ${safeNote(exercise.name)} set ${index+1}"><span>${label}</span><strong>${safeNote(result)}</strong><span class="history-edit-label">Edit</span></summary>
   <form class="history-set-form" data-correction-form data-history-id="${safeNote(session.id)}" data-exercise="${safeNote(exercise.id)}" data-index="${index}" data-revision="${safeNote(session.revision??0)}">
@@ -1263,7 +1263,7 @@ function renderProfile() {
       <p class="muted profile-privacy">Keep exports somewhere safe. Backups are not encrypted and include any progress photos you’ve saved.</p>
     </section>
     <details class="progress-details"><summary>Training plan &amp; equipment</summary>
-      <div class="profile-equipment stack"><p>Push · Pull · Legs · Upper · Lower</p><p class="muted">5 workouts per week, or switch to 3 full-body sessions in Training plan</p><p class="muted">Adjustable dumbbells (52.5 lb each), adjustable bench, treadmill and bike.</p></div>
+      <div class="profile-equipment stack"><p>Push · Pull · Legs · Upper · Lower</p><p class="muted">5 workouts per week, or switch to 3 full-body sessions in Training plan</p><p class="muted">Adjustable dumbbells (52.5 lb each), adjustable bench, band station, treadmill and bike.</p></div>
     </details>
     ${navigation('profile')}
   `;

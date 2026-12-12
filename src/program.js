@@ -151,6 +151,12 @@ export const exercises = {
     'single-dumbbell'
   ),
 
+  // Band tension isn't a fixed weight; use the existing reps-only logger.
+  kneelingBandCrunch: {
+    ...exercise('kneeling-band-crunch','Kneeling Band Crunch','Core',2,10,15,'bodyweight'),
+    equipment: 'Resistance band',
+  },
+
   reverseCrunch: exercise(
     'reverse-crunch',
     'Reverse Crunch',
@@ -233,24 +239,26 @@ export const program = [
       exercises.splitSquat,
       exercises.hipThrust,
       exercises.calfRaise,
-      exercises.reverseCrunch,
+      {...exercises.kneelingBandCrunch,sets:3},
     ],
   },
 ];
 
 // Same home equipment; short, balanced sessions with distinct history IDs.
 export const fullBodyProgram = [
-  {id:'full-body-a',day:'Monday',name:'Full Body A',muscles:'Squat · Press · Row · Hinge',exercises:[
+  {id:'full-body-a',day:'Monday',name:'Full Body A',muscles:'Squat · Press · Row · Hinge · Core',exercises:[
     {...exercises.gobletSquat,sets:3}, {...exercises.flatPress,sets:3},
     {...exercises.singleArmRow,sets:2}, {...exercises.romanianDeadlift,sets:2},
+    exercises.kneelingBandCrunch,
   ]},
   {id:'full-body-b',day:'Wednesday',name:'Full Body B',muscles:'Single-leg · Press · Row · Glutes',exercises:[
     {...exercises.splitSquat,sets:2}, {...exercises.shoulderPress,sets:3},
     {...exercises.chestSupportedRow,sets:3}, {...exercises.hipThrust,sets:2},
   ]},
-  {id:'full-body-c',day:'Friday',name:'Full Body C',muscles:'Lunge · Press · Row · Hinge',exercises:[
+  {id:'full-body-c',day:'Friday',name:'Full Body C',muscles:'Lunge · Press · Row · Hinge · Core',exercises:[
     {...exercises.reverseLunge,sets:2}, {...exercises.inclinePress,sets:3},
     {...exercises.bentRow,sets:3}, {...exercises.romanianDeadlift,sets:2},
+    exercises.kneelingBandCrunch,
   ]},
 ];
 export const allWorkouts=[...program,...fullBodyProgram];
