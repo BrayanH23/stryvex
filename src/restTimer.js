@@ -1,3 +1,9 @@
+// Count only full seconds and keep the clock independent of rest.
+export function holdSeconds(startedAt,now){
+ if(!Number.isFinite(startedAt)||!Number.isFinite(now))return 0;
+ return Math.max(0,Math.floor((now-startedAt)/1000));
+}
+
 const MAX_REST=30*60*1000;
 const DEFAULT_REST=120000;
 export const startRest=(now=Date.now())=>({endsAt:now+DEFAULT_REST,durationMs:DEFAULT_REST});

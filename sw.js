@@ -1,4 +1,4 @@
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 
 const CACHE_PREFIX = 'forge-app-';
 

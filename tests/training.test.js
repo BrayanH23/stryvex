@@ -121,3 +121,13 @@ test('the band crunch is a reps-only core finisher for A, C and Lower, without r
  assert.equal(byId('legs').at(-1).id,'plank');
  assert.equal(exercises.reverseCrunch.id,'reverse-crunch');
 });
+
+test('hold stopwatch counts completed seconds without rounding up or logging an invalid time',async()=>{
+ const {holdSeconds}=await import('../src/restTimer.js');
+ assert.equal(holdSeconds(1000,1999),0);
+ assert.equal(holdSeconds(1000,2000),1);
+ assert.equal(holdSeconds(1000,46720),45);
+ assert.equal(holdSeconds(1000,999),0);
+ assert.equal(holdSeconds(null,5000),0);
+ assert.equal(holdSeconds(1000,NaN),0);
+});

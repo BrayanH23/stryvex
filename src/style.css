@@ -726,3 +726,12 @@ body>#forge-rest-timer{position:fixed;bottom:calc(82px + env(safe-area-inset-bot
 .routine-options button[aria-pressed=true]{border-color:#789955;background:#222d20}
 .routine-options button[aria-pressed=true] strong{color:var(--accent)}
 .routine-switch p,.week-plan-label{font-size:.75rem;margin-top:7px}
+
+/* Stopwatch for bodyweight holds; the rest timer stays separate. */
+.hold-watch { gap:12px;padding:12px;border:1px solid #42533b;border-radius:14px;background:#1c261a; }
+.hold-watch .muted { margin-top:4px;font-size:.8rem; }
+.hold-time { color:var(--accent);font-size:1.75rem;font-weight:760;font-variant-numeric:tabular-nums;white-space:nowrap; }
+.hold-cancel { justify-self:start;min-height:44px; }
+.hold-manual summary { cursor:pointer;display:list-item;padding:11px 0;min-height:44px;color:var(--muted); }
+.hold-log-manual { justify-self:start;min-height:44px; }
+#app.is-resting .hold-watch,#app.is-resting .hold-manual { display:none; }

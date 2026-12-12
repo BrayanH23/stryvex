@@ -1,5 +1,5 @@
 import { renderProgressSpotlight } from './progressSpotlight.js';
-import { mountRestTimer, restMs } from './restTimer.js';
+import { holdSeconds, mountRestTimer, restMs } from './restTimer.js';
 import { weekdays, trainingPlans, planForWeek, validPlan, scheduleKey, weekProgress, weekdayIndex, weekId, validWeek, shiftWorkout } from './trainingWeek.js';
 import { weeklySummary } from './weeklyReview.js';
 import { buildCoach, coachHighlights } from './coach.js';
@@ -681,6 +681,16 @@ try{
  if(saved&&typeof saved==='object'&&!Array.isArray(saved))Object.assign(setDrafts,saved);
 }catch{}
 const draftId=(session,exercise,index)=>JSON.stringify([session.id,exercise.id,index]);
+const canTimeHold=exercise=>exercise?.unit==='seconds'&&exercise.weightMode==='bodyweight';
+let activeHold=null,holdTicker=null;
+function paintHold(){
+ const clock=app.querySelector('[data-hold-clock]');
+ if(!clock||!activeHold)return;
+ const seconds=holdSeconds(activeHold.startedAt,performance.now());
+ const label=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ if(clock.textContent!==label)clock.textContent=label;
+}
+document.addEventListener('visibilitychange',paintHold);
 function getDraft(session,exercise,index){
  const value=setDrafts[draftId(session,exercise,index)];
  return {weight:typeof value?.weight==='string'?value.weight:'',reps:typeof value?.reps==='string'?value.reps:''};
@@ -916,6 +926,7 @@ function renderFocusSet(session){
  if(!current)return `<section class="focus-card stack all-logged"><p class="eyebrow accent">Session complete</p><h2 id="focus-heading" tabindex="-1">All sets logged</h2>${effortMarkup}</section>`;
  const {exercise,index}=current,draft=getDraft(session,exercise,index);
  const bodyweight=exercise.weightMode==='bodyweight',unit=exercise.unit==='seconds'?'Seconds':'Reps';
+ const timed=canTimeHold(exercise),running=activeHold?.id===draftId(session,exercise,index);
  const comparison=getPerformance(exercise,history,session.workoutId)[0];
  const previous=comparison?.sets.find(s=>s.index===index);
  const again=exercise.logs.slice(0,index).findLast(s=>s.completed&&Number.isFinite(s.weight));
@@ -931,7 +942,13 @@ function renderFocusSet(session){
   <div class="stage-label"><span class="eyebrow stage-live">Current set</span><span class="eyebrow stage-next">Up next</span><span class="stage-set">${index+1}<span> / ${exercise.logs.length}</span></span></div>
   <h2 id="focus-heading" tabindex="-1">${safeNote(exercise.name)}</h2>
   <p class="stage-prescription">${prescription} ${unit.toLowerCase()}<span aria-hidden="true"> / </span><span>${bodyweight?weightLabel(exercise):'Target range'}</span></p>
-  <div id="focus-rest" data-next="Set ${index+1} of ${exercise.logs.length}"></div>
+  <div id="focus-rest" ${running?'hidden':''} data-next="Set ${index+1} of ${exercise.logs.length}"></div>
+  ${timed?`<div class="hold-watch row between">
+    <div><p class="eyebrow accent">${running?'Hold in progress':'Hold stopwatch'}</p><p class="muted">${running?'Stop when you finish your hold.':'Start when you’re in position.'}</p></div>
+    <span class="hold-time" role="timer" aria-label="Elapsed hold time" data-hold-clock>0:00</span>
+  </div>`:''}
+  ${running?`<button type="button" class="quiet-button hold-cancel" data-action="cancel-hold">Cancel hold</button><p class="focus-error" role="alert" hidden></p>`:`
+  ${timed?'<details class="hold-manual"><summary>Enter seconds manually</summary>':''}
   <div class="focus-entry stack">
     <div class="stage-entry-label"><span>Log this set</span>${previous?`<span>Last: <strong>${bodyweight?'':previous.weight+' lb × '}${previous.reps} ${unit.toLowerCase()}</strong></span>`:''}</div>
     <div class="focus-fields">${bodyweight?'':field('weight',exercise.weightMode==='per-dumbbell'?'Weight (lb each)':exercise.weightMode==='per-side'?'Weight (lb per side)':'Weight (lb)',draft.weight,'inputmode="decimal" min="0" max="52.5" step="any"')}${field('reps',unit,draft.reps,'inputmode="numeric" min="1" step="1" required')}</div>
@@ -939,8 +956,10 @@ function renderFocusSet(session){
     ${!bodyweight&&again?`<button class="secondary-button" data-action="same-set-weight">Use ${again.weight} lb again</button>`:''}
     ${previous&&(bodyweight||Number.isFinite(previous.weight))?'<button class="secondary-button" data-action="match-last-set">Match last time</button>':''}
     </div>
+    ${timed?'<button type="button" class="secondary-button hold-log-manual" data-focus-log>Log seconds &amp; rest</button>':''}
     <p class="focus-error" role="alert" hidden></p>
   </div>
+  ${timed?'</details>':''}`}
   <details class="stage-notes"><summary>Last time &amp; coaching</summary>
     <p class="focus-last muted">${previous?`Last time <strong>${bodyweight?'':previous.weight+' lb × '}${previous.reps} ${unit.toLowerCase()}</strong><small>${safeNote(session.name)} · ${formatDate(comparison.date)}</small>`:comparison?'No comparable result for this set.':'First session with this setup.'}</p>
     <p class="focus-target">${safeNote(hint)}</p>
@@ -980,7 +999,7 @@ function renderActiveWorkout(session) {
     ${showAllSets?'':`<div class="workout-dock" role="group" aria-label="Set actions">
       ${exercisePicker(session,current)}
       ${undo}
-      ${current?`<button class="primary-button workout-dock-log" data-focus-log>Log set &amp; rest</button>
+      ${current?`${canTimeHold(current.exercise)?`<button type="button" class="primary-button workout-dock-log" data-action="toggle-hold">${activeHold?'Stop &amp; log':'Start hold'}</button>`:'<button class="primary-button workout-dock-log" data-focus-log>Log set &amp; rest</button>'}
         <button class="primary-button workout-dock-rest" data-action="workout-skip-rest">Skip rest</button>`:
         '<button class="primary-button" data-action="finish">Finish workout</button>'}
     </div>`}
@@ -1278,6 +1297,13 @@ function render(page = currentPage, scroll = true) {
   app.classList.toggle('studio-enter',entering);
   app.classList.toggle('quick-workout',page==='workout'&&!!getCurrentWorkout()&&!showAllSets);
   app.classList.remove('is-resting');
+  clearInterval(holdTicker);
+  holdTicker=null;
+  if(activeHold){
+    const session=getCurrentWorkout();
+    const current=page==='workout'&&!showAllSets?focusSet(session):null;
+    if(!current||!canTimeHold(current.exercise)||activeHold.id!==draftId(session,current.exercise,current.index)||restMs(session.rest)>0)activeHold=null;
+  }
 
   switch (page) {
     case 'physique':
@@ -1302,6 +1328,7 @@ function render(page = currentPage, scroll = true) {
 
   for(const id of openPhysique) document.getElementById(id)?.setAttribute('open','');
   mountRestTimer(app.querySelector('#focus-rest'),getCurrentWorkout()?.rest,handleRestAction,page==='workout');
+  if(activeHold){paintHold();holdTicker=setInterval(paintHold,125);}
   if (scroll) window.scrollTo(0, 0);
 }
 
@@ -1477,11 +1504,38 @@ app.addEventListener('click', async event => {
       await changeWorkoutRest('skip');render('workout',false);
       app.querySelector('#focus-heading')?.focus({preventScroll:true});return;
     }
-    if(button.hasAttribute('data-focus-log')){
+    if(button.dataset.action==='cancel-hold'){
+      activeHold=null;
+      render('workout',false);
+      app.querySelector('[data-action="toggle-hold"]')?.focus({preventScroll:true});
+      return;
+    }
+    const holdAction=button.dataset.action==='toggle-hold';
+    if(holdAction||button.hasAttribute('data-focus-log')){
       const session=getCurrentWorkout(),current=focusSet(session);
       if(!current||restMs(session.rest)>0)return;
       const {exercise,index}=current,section=app.querySelector('.focus-card');
-      const result=actualEntry(section,exercise),error=section.querySelector('.focus-error');
+      const error=section.querySelector('.focus-error');
+      let result;
+      if(holdAction){
+        if(!canTimeHold(exercise))return;
+        const id=draftId(session,exercise,index),now=performance.now();
+        if(activeHold?.id!==id){
+          activeHold={id,startedAt:now};
+          render('workout',false);
+          app.querySelector('[data-action="toggle-hold"]')?.focus({preventScroll:true});
+          return;
+        }
+        const seconds=holdSeconds(activeHold.startedAt,now);
+        if(seconds<1){error.textContent='Let the stopwatch reach one second, or cancel the hold.';error.hidden=false;return;}
+        // Keep the measured seconds as an editable draft if saving fails.
+        activeHold=null;
+        rememberDraft(session,exercise,index,'reps',seconds);
+        result={changes:{reps:seconds,completed:true}};
+      }else{
+        if(activeHold)return;
+        result=actualEntry(section,exercise);
+      }
       if(!result.changes){
         error.textContent=result.message;error.hidden=false;result.invalid?.focus();return;
       }
