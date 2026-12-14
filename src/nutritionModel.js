@@ -52,7 +52,9 @@ export function food(v){
 export function fromProduct(response,code){
  if(response?.status!==1||!response.product)return null;
  const p=response.product,n=p.nutriments;
- if(!n||!p.product_name?.trim()||p.nutrition_data_per==='100ml'||p.product_quantity_unit==='ml'||p.serving_quantity_unit==='ml'||/\bml\b/i.test(p.serving_size||''))return null;
+ if(!n||typeof p.product_name!=='string'||!p.product_name.trim())return null;
+ const isVolume=v=>typeof v==='string'&&/(?:^|[\d\s(])(?:[mcd]?l|millilit(?:er|re)s?|lit(?:er|re)s?|fl\.?\s*oz)\b/i.test(v.trim());
+ if([p.product_quantity_unit,p.serving_quantity_unit,p.nutrition_data_per,p.serving_size,p.quantity].some(isVolume))return null;
  const keys=['energy-kcal_100g','proteins_100g','fat_100g','carbohydrates_100g'];
  if(keys.some(k=>typeof n[k]!=='number'||!Number.isFinite(n[k])))return null;
  try{return food({name:p.product_name.trim().slice(0,100),basis:100,code,source:'off',...Object.fromEntries(NUTRI.map((k,i)=>[k,Math.round(n[keys[i]]*100)/100]))});}catch{return null;}
