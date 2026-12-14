@@ -1,0 +1,75 @@
+export const NUTRI = ['kcal','protein','fat','carbs'];
+export const LABEL = {kcal:'Calories',protein:'Protein',fat:'Fat',carbs:'Carbs'};
+export const MEALS = ['Breakfast','Lunch','Dinner','Snack'];
+export const GOAL_KEY = 'nutrition:goals';
+const digits = /^\d+(?:[.,]\d{1,2})?$/;
+function num(value,min,max){
+ const text=String(value??'').trim();
+ if(!digits.test(text))throw Error('Enter a valid number (up to two decimals).');
+ const n=Number(text.replace(',','.'));
+ if(!Number.isFinite(n)||n<min||n>max)throw Error(`Use a value between ${min} and ${max}.`);
+ return n;
+}
+export function barcode(value){
+ let s=String(value??'').trim();
+ if(!/^(?:\d{8}|\d{12,14})$/.test(s)) throw Error('Enter all 8, 12, 13 or 14 barcode digits.');
+ let sum=0;
+ for(let i=s.length-2,f=3;i>=0;i--,f=4-f)sum+=Number(s[i])*f;
+ if((10-sum%10)%10!==Number(s.at(-1)))throw Error('The barcode check digit does not match. Try scanning again.');
+ if(s.length===13&&s[0]==='0')s=s.slice(1);
+ return s;
+}
+export function localDate(date=new Date()){
+ const pad=n=>String(n).padStart(2,'0');
+ return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
+}
+export function validDate(s){
+ return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+}
+export function goal(value){
+ if(!value||typeof value!=='object')throw Error('Invalid targets.');
+ return Object.fromEntries(NUTRI.map(k=>[k,num(value[k],k==='kcal'?1:0,k==='kcal'?12000:1500)]));
+}
+export function planFragment(hash){
+ const m=/^#nutrition\?targets=(\d{1,5}),(\d{1,4}),(\d{1,4}),(\d{1,4})$/.exec(hash);
+ if(!m)return null;
+ try{return goal(Object.fromEntries(NUTRI.map((k,i)=>[k,m[i+1]])));}catch{return null;}
+}
+export function food(v){
+ const name=typeof v?.name==='string'?v.name.trim():'';
+ if(!name||name.length>100)throw Error('Enter a food name (up to 100 characters).');
+ const basis=num(v.basis,0.1,3000);
+ const nutrients=Object.fromEntries(NUTRI.map(k=>[k,num(v[k],0,k==='kcal'?27000:3000)]));
+ if(nutrients.kcal>basis*9.5+2||NUTRI.slice(1).some(k=>nutrients[k]>basis+1))throw Error('These values don’t fit the reference weight. Check the label and serving size.');
+ const code=v.code?barcode(v.code):null;
+ return {name,basis,...nutrients,code,source:v.source==='off'?'off':'manual'};
+}
+export function fromProduct(response,code){
+ if(response?.status!==1||!response.product)return null;
+ const p=response.product,n=p.nutriments;
+ if(!n||!p.product_name?.trim()||p.nutrition_data_per==='100ml'||p.product_quantity_unit==='ml'||p.serving_quantity_unit==='ml'||/\bml\b/i.test(p.serving_size||''))return null;
+ const keys=['energy-kcal_100g','proteins_100g','fat_100g','carbohydrates_100g'];
+ if(keys.some(k=>typeof n[k]!=='number'||!Number.isFinite(n[k])))return null;
+ try{return food({name:p.product_name.trim().slice(0,100),basis:100,code,source:'off',...Object.fromEntries(NUTRI.map((k,i)=>[k,Math.round(n[keys[i]]*100)/100]))});}catch{return null;}
+}
+export function entry(v){
+ if(!validDate(v?.date)||!MEALS.includes(v.meal))throw Error('Choose a valid date and meal.');
+ return {date:v.date,meal:v.meal,grams:num(v.grams,0.1,3000),food:food(v.food)};
+}
+export function portion(f,grams){
+ const weight=num(grams,0.1,3000);
+ return Object.fromEntries(NUTRI.map(k=>[k,f[k]*weight/f.basis]));
+}
+export function totals(entries){
+ const sum={kcal:0,protein:0,fat:0,carbs:0};
+ for(const e of entries){const p=portion(e.food,e.grams);for(const k of NUTRI)sum[k]+=p[k];}
+ return sum;
+}
+export function validateNutritionSetting(key,value){
+ if(key===GOAL_KEY)return goal(value);
+ if(/^nutrition:entry:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(key))return entry(value);
+ if(/^nutrition:barcode:\d{8,14}$/.test(key)){
+  const f=food(value);if(key!=='nutrition:barcode:'+f.code)throw Error('Invalid cached food barcode.');return f;
+ }
+ throw Error('Invalid nutrition record.');
+}

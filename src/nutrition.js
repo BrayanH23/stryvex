@@ -1,0 +1,190 @@
+import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
+import { barcode, entry, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
+
+let selectedDay=localDate(), pendingPlan=null;
+export function captureNutritionLink(hash){
+ if(hash!=='#nutrition'&&!hash.startsWith('#nutrition?targets='))return false;
+ const t=planFragment(hash);
+ if(t){pendingPlan=t;window.history.replaceState(null,'','#nutrition');}
+ return true;
+}
+const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const rounded=(v,k)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:k==='kcal'?0:1}).format(v);
+const sumLine=(v)=>`${rounded(v.kcal,'kcal')} kcal · ${rounded(v.protein,'protein')} P · ${rounded(v.fat,'fat')} F · ${rounded(v.carbs,'carbs')} C`;
+const field=(label,name,value='',extra='')=>`<label class="nt-field">${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
+const numeric=(label,name,value='')=>field(label,name,value,'type="text" inputmode="decimal" maxlength="8" required');
+const get=(f)=>Object.fromEntries(new FormData(f).entries());
+const fkey=code=>'nutrition:barcode:'+code;
+function groupList(items){
+ if(!items.length)return '<p class="muted nt-empty">Nothing logged for this day. Scan a package or add a food by hand.</p>';
+ return MEALS.map(meal=>{const meals=items.filter(x=>x.value.meal===meal);
+ return meals.length?`<div class="nt-meal"><h3>${meal}</h3>${meals.map(({key,value:v})=>`<div class="nt-row"><div><strong>${esc(v.food.name)}</strong><small>${rounded(v.grams,'grams')} g · ${sumLine(portion(v.food,v.grams))}</small></div><button type="button" class="quiet-button" data-nt="edit" data-key="${esc(key)}" aria-label="Edit ${esc(v.food.name)}">Edit</button></div>`).join('')}</div>`:'';}).join('');
+}
+export function mountNutrition(root){
+ let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null;
+ const shell=(html)=>{root.innerHTML=html;};
+ const status=(message)=>{const target=root.querySelector('[data-nt-status]');if(target)target.textContent=message;};
+ const error=(message)=>{const target=root.querySelector('[data-nt-error]');if(target)target.textContent=message;};
+ const stopCamera=()=>{cameraVersion++;control?.stop();control=null;const v=root.querySelector('video');if(v){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;}};
+ const stopLookup=()=>{requestVersion++;controller?.abort();controller=null;};
+ const keyboardClose=(e)=>{if(e.key==='Escape'&&!root.querySelector('[data-nt-camera]')?.hidden)closeCamera();};
+ const onVisibility=()=>{if(document.hidden)closeCamera();};
+ const closeCamera=()=>{stopCamera();const box=root.querySelector('[data-nt-camera]');if(box)box.hidden=true;};
+ document.addEventListener('visibilitychange',onVisibility);
+ root.addEventListener('keydown',keyboardClose);
+ const dayItems=()=>records.filter(x=>x.key.startsWith('nutrition:entry:')&&x.value.date===selectedDay).reverse();
+ const goals=()=>records.find(x=>x.key===GOAL_KEY)?.value||null;
+ const recent=()=>{
+  const seen=new Set();return records.filter(x=>x.key.startsWith('nutrition:entry:')).sort((a,b)=>b.value.date.localeCompare(a.value.date)).filter(x=>{
+   const v=x.value.food,signature=v.code||JSON.stringify(v);if(seen.has(signature))return false;seen.add(signature);return true;
+  }).slice(0,8);
+ };
+ function paint(message=''){
+  if(dead)return;
+  closeCamera();stopLookup();editKey=null;draftFood=null;
+  const items=dayItems(),target=goals(),sum=totals(items.map(row=>row.value)),rec=recent();
+  shell(`<section class="nt-intro"><div class="nt-kicker">YOUR FUEL</div><h1>Nutrition</h1><p class="muted">Track what you eat, without leaving your training app.</p></section>
+  <section class="card nt-card" aria-label="Daily summary"><div class="nt-top"><h2>Daily totals</h2><label><span class="sr-only">Log date</span><input id="nt-day" type="date" value="${selectedDay}"></label></div>
+  <div class="nt-stats">${NUTRI.map(k=>{const pct=target?.[k]>0?Math.min(100,Math.round(sum[k]*100/target[k])):0;return `<div class="nt-stat"><span>${LABEL[k]}</span><strong>${rounded(sum[k],k)} <small>${k==='kcal'?'kcal':'g'}</small></strong><div class="nt-track" aria-hidden="true"><i style="width:${pct}%"></i></div><small>${target?`of ${rounded(target[k],k)}`:'No target'}</small></div>`;}).join('')}</div></section>
+  ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
+  <section class="card nt-card" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
+   <button type="button" class="primary-button nt-scan" data-nt="camera">Scan barcode</button>
+   <div class="nt-camera" data-nt-camera hidden><video playsinline muted aria-label="Barcode camera preview"></video><button type="button" class="secondary-button" data-nt="closecamera">Close camera</button></div>
+   <form class="nt-lookup" data-nt-form="lookup"><label class="sr-only" for="nt-code">Barcode digits</label><input id="nt-code" name="barcode" type="text" inputmode="numeric" maxlength="14" placeholder="Enter barcode" required><button class="secondary-button">Look up</button></form>
+   <label class="nt-photo">Scan from a photo<input type="file" accept="image/*" aria-label="Scan barcode from a photo" data-nt-photo></label>
+   <p class="muted nt-note">New lookups send only the barcode to <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a>. The camera image and your food log stay on this device.</p>
+  </section>
+  <p class="nt-message" data-nt-status role="status">${esc(message)}</p><section class="card nt-card" data-nt-editor hidden></section>
+  ${rec.length?`<section class="card nt-card"><h2>Recent foods</h2><div class="nt-recent">${rec.map(x=>`<button type="button" class="secondary-button" data-nt="reuse" data-key="${esc(x.key)}">${esc(x.value.food.name)}</button>`).join('')}</div></section>`:''}
+  <section class="card nt-card"><h2>Food log</h2>${groupList(items)}</section>
+  <details class="card nt-card nt-goals"><summary>Daily targets &amp; maintenance plan</summary>
+  <p class="muted">Start with a steady target on training and rest days. Compare two weekly weight averages before changing calories. Nutrition entries are included in STRYVEX backups.</p>
+  <form data-nt-form="goals" class="nt-stack"><div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,target?.[k])).join('')}</div><button class="primary-button">Save targets</button></form></details>`);
+ }
+ async function refresh(message=''){
+  const rows=await listNutrition();if(dead)return;
+  records=rows;loaded=true;paint(message);
+ }
+ function editor(values={},old=null){
+  if(dead)return;
+  draftFood=values;editKey=old?.key||null;
+  const section=root.querySelector('[data-nt-editor]');
+  section.hidden=false;
+  section.innerHTML=`<div class="nt-top"><h2 tabindex="-1">${old?'Edit entry':'Log a portion'}</h2><button type="button" class="quiet-button" data-nt="canceledit">Close</button></div>
+  <form data-nt-form="entry" class="nt-stack">
+   ${field('Food name','name',values.name,'maxlength="100" required')}
+   <div class="nt-inputs">${numeric('Label reference (g)','basis',values.basis??100)}${numeric('Amount you ate (g)','grams',old?.value.grams??'')}</div>
+   <p class="muted nt-note">Use the numbers from the label for the reference weight, not the weight you ate.${values.source==='off'?' Check imported values against your package.':''}</p>
+   <div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,values[k])).join('')}</div>
+   <label class="nt-field">Meal<select name="meal">${MEALS.map(m=>`<option${m===(old?.value.meal||'Lunch')?' selected':''}>${m}</option>`).join('')}</select></label>
+   <output class="nt-portion" aria-live="polite"></output><p class="nt-error" data-nt-error role="alert"></p>
+   <button class="primary-button">${old?'Save changes':'Log food'}</button>
+   ${old?'<button type="button" class="quiet-button nt-remove" data-nt="remove">Delete this entry</button>':''}
+   </form>`;
+  updatePortion(section.querySelector('form'));
+  section.querySelector('h2').focus();
+ }
+ function updatePortion(f){
+  const out=f.querySelector('output');if(!out)return;
+  try{const raw=get(f);out.textContent=`Your portion: ${sumLine(portion(food({...raw,name:raw.name||'Food'}),raw.grams))}`;}
+  catch{out.textContent='Enter your portion to see its totals.';}
+ }
+ async function lookup(input){
+  closeCamera();stopLookup();const ticket=requestVersion;
+  let code;
+  try{code=barcode(input);}catch(e){status(e.message);return;}
+  root.querySelector('#nt-code').value=code;
+  try{
+   const local=(await listNutrition()).find(x=>x.key===fkey(code));
+   if(dead||ticket!==requestVersion)return;
+   if(local){status('Found on this device.');editor(local.value);return;}
+   if(!navigator.onLine){status('You’re offline. Add this label manually; STRYVEX will remember its barcode.');editor({code});return;}
+   controller=new AbortController();const signal=controller.signal;
+   const timer=setTimeout(()=>controller?.signal===signal&&controller.abort(),8500);
+   status('Looking up this package…');
+   try{
+    const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=code,product_name,nutriments,nutrition_data_per,product_quantity_unit,serving_size,serving_quantity_unit',{signal,referrerPolicy:'no-referrer',credentials:'omit'});
+    if(dead||ticket!==requestVersion)return;
+    if(response.status===404){status('No match. Enter the nutrition label once and reuse it next time.');editor({code});return;}
+    if(!response.ok)throw Error('Lookup unavailable.');
+    const result=await response.json();if(dead||ticket!==requestVersion)return;
+    const match=fromProduct(result,code);
+    status(match?'Found on Open Food Facts. Check the package before logging.':'No reliable gram-based match. Enter the values from your label.');
+    editor(match||{code});
+   }finally{clearTimeout(timer);}
+  }catch{if(!dead&&ticket===requestVersion){status('Online lookup didn’t finish. You can enter the label manually.');editor({code});}}
+ }
+ async function camera(){
+  closeCamera();stopLookup();const version=cameraVersion;
+  if(!navigator.mediaDevices?.getUserMedia){status('Camera unavailable here. Use a photo or type the barcode.');return;}
+  const area=root.querySelector('[data-nt-camera]');area.hidden=false;
+  const video=area.querySelector('video');
+  status('Point the rear camera at the barcode.');
+  try{
+   const {scanner}=await import('./vendor/nutritionScanner.js');if(dead||version!==cameraVersion)return;
+   const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+   if(dead||version!==cameraVersion){stream.getTracks().forEach(t=>t.stop());return;}
+   video.srcObject=stream;
+   const reader=scanner();
+   try{
+    const next=await reader.decodeFromStream(stream,video,(result,_err,controls)=>{
+     if(!result||dead||version!==cameraVersion)return;
+     let code;try{code=barcode(result.getText());}catch{return;}
+     controls.stop();lookup(code);
+    });
+    if(dead||version!==cameraVersion)next.stop();else control=next;
+   }catch(err){stream.getTracks().forEach(t=>t.stop());throw err;}
+  }catch{if(!dead&&version===cameraVersion){closeCamera();status('Couldn’t open the camera. You can scan a photo or type the barcode.');}}
+ }
+ async function photo(file){
+  if(!file)return;closeCamera();stopLookup();const ticket=requestVersion;
+  if(file.size>20*1024*1024){status('Choose a barcode image under 20 MB.');return;}
+  const url=URL.createObjectURL(file);
+  try{
+   status('Reading photo on this device…');
+   const {scanner}=await import('./vendor/nutritionScanner.js');
+   const result=await scanner().decodeFromImageUrl(url);
+   if(!dead&&ticket===requestVersion)await lookup(result.getText());
+  }catch{if(!dead&&ticket===requestVersion)status('No barcode found in the photo. Try a sharp, well-lit close-up or enter the digits.');}
+  finally{URL.revokeObjectURL(url);}
+ }
+ let saving=false;
+ root.addEventListener('submit',async e=>{
+  const f=e.target,kind=f.dataset.ntForm;if(!kind)return;e.preventDefault();e.stopPropagation();
+  if(kind==='lookup'){await lookup(get(f).barcode);return;}
+  if(saving)return;saving=true;
+  try{
+   const data=get(f);
+   if(kind==='goals'){await saveSetting(GOAL_KEY,goal(data));await refresh('Daily targets saved.');return;}
+   const unchanged=draftFood?.source==='off'&&['name','basis',...NUTRI].every(k=>k==='name'?data[k].trim()===draftFood[k]:Number(data[k].replace(',','.'))===draftFood[k]);
+   const checked=entry({date:selectedDay,meal:data.meal,grams:data.grams,food:{...data,code:draftFood?.code,source:unchanged?'off':'manual'}});
+   const key=editKey||'nutrition:entry:'+crypto.randomUUID();
+   await saveSetting(key,checked);
+   if(checked.food.code)try{await saveSetting(fkey(checked.food.code),checked.food);}catch{/* Entry is already saved. */}
+   await refresh(editKey?'Food entry updated.':'Food logged.');
+  }catch(err){if(kind==='entry')error(err.message);else status(err.message);}
+  finally{saving=false;}
+ });
+ root.addEventListener('input',e=>{const f=e.target.closest('[data-nt-form="entry"]');if(f){error('');updatePortion(f);}});
+ root.addEventListener('change',e=>{
+  if(e.target.id==='nt-day'&&validDate(e.target.value)){selectedDay=e.target.value;paint();}
+  if(e.target.matches('[data-nt-photo]')){const file=e.target.files?.[0];e.target.value='';photo(file);}
+ });
+ root.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-nt]');if(!b)return;e.stopPropagation();
+  if(!loaded)return;
+  const kind=b.dataset.nt;
+  try{
+   if(kind==='apply'&&pendingPlan&&!saving){saving=true;try{await saveSetting(GOAL_KEY,pendingPlan);pendingPlan=null;await refresh('Maintenance targets saved.');}finally{saving=false;}}
+   if(kind==='camera')camera();
+   if(kind==='closecamera'){closeCamera();status('Camera closed.');}
+   if(kind==='manual'){closeCamera();stopLookup();status('');editor();}
+   if(kind==='canceledit'){root.querySelector('[data-nt-editor]').hidden=true;editKey=null;draftFood=null;root.querySelector('[data-nt="manual"]')?.focus();}
+   if(kind==='edit'||kind==='reuse'){closeCamera();stopLookup();const row=records.find(x=>x.key===b.dataset.key);if(row)editor(row.value.food,kind==='edit'?row:null);}
+   if(kind==='remove'&&editKey&&!saving&&confirm('Delete this food entry?')){await deleteNutritionEntry(editKey);await refresh('Food entry deleted.');}
+  }catch(err){status(err.message);}
+ });
+ shell('<p class="muted" role="status">Loading your food log…</p>');
+ refresh().catch(()=>{if(!dead)shell('<p role="alert">Nutrition storage could not be opened. Reopen STRYVEX and try again.</p>');});
+ return ()=>{dead=true;stopLookup();stopCamera();document.removeEventListener('visibilitychange',onVisibility);};
+}

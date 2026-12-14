@@ -1,3 +1,4 @@
+import { captureNutritionLink, mountNutrition } from './nutrition.js';
 import { renderProgressSpotlight } from './progressSpotlight.js';
 import { holdSeconds, mountRestTimer, restMs } from './restTimer.js';
 import { weekdays, trainingPlans, planForWeek, validPlan, scheduleKey, weekProgress, weekdayIndex, weekId, validWeek, shiftWorkout } from './trainingWeek.js';
@@ -58,6 +59,7 @@ async function refreshHealthRecords(){const settings=await getAllSettings();reco
 let cardioEdit=null;
 let cardioTimer=null;
 let currentPage = 'home';
+let unmountNutrition = null;
 let busy = false;
 let lastBackup = null;
 let scheduleSettings = new Map();
@@ -141,6 +143,7 @@ const icons = {
   home: '<path d="m3 10 9-7 9 7v11H3z"/><path d="M9 21v-8h6v8"/>',
   workout: '<path d="m6.5 17.5 11-11M4 14l6 6M14 4l6 6M2 16l6 6M16 2l6 6"/>',
   progress: '<path d="M3 3v18h18M7 15l4-4 4 2 6-7"/>',
+  nutrition: '<path d="M4 3v5a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 3-3 6-3 9h4v9M18 3v9"/>',
   physique: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 10a5 5 0 0 1 10 0M12 10l2-3"/>',
   profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
 };
@@ -168,6 +171,7 @@ function navigation(active) {
     ['home', 'Home'],
     ['workout', 'Workout'],
     ['progress', 'Progress'],
+    ['nutrition', 'Nutrition'],
     ['physique', 'Physique'],
     ['profile', 'Profile'],
   ];
@@ -1289,6 +1293,8 @@ function renderProfile() {
 }
 
 function render(page = currentPage, scroll = true) {
+  unmountNutrition?.();
+  unmountNutrition = null;
   const openPhysique = page==='physique'&&currentPage==='physique'
     ? [...app.querySelectorAll('details.progress-details[open][id]')].map(node=>node.id):[];
   const entering=app.dataset.screen!==page;
@@ -1306,6 +1312,10 @@ function render(page = currentPage, scroll = true) {
   }
 
   switch (page) {
+    case 'nutrition':
+      app.innerHTML = header() + '<main class="nutrition-screen"></main>' + navigation('nutrition');
+      unmountNutrition = mountNutrition(app.querySelector('.nutrition-screen'));
+      break;
     case 'physique':
       renderPhysique();break;
     case 'cardio':
@@ -1885,7 +1895,8 @@ lastBackup = await getSetting(
 
     history = await getCompletedSessions();
 
-    render('home');
+    render(captureNutritionLink(location.hash) ? 'nutrition' : 'home');
+    window.addEventListener('hashchange',()=>{if(captureNutritionLink(location.hash)) render('nutrition');});
   } catch (error) {
     console.error(error);
 

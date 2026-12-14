@@ -308,3 +308,12 @@ export async function correctCompletedSet(id,{exerciseId,index,revision,reps,wei
   }catch(error){failure=error;tx.abort();}};
  });
 }
+
+// Nutrition uses the existing settings store, so the workout schema and backups are unchanged.
+export async function listNutrition(){
+  return read('settings',store=>store.getAll(IDBKeyRange.bound('nutrition:','nutrition:\uffff')));
+}
+export async function deleteNutritionEntry(key){
+  if(typeof key!=='string'||!/^nutrition:entry:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(key))throw Error('Invalid food entry.');
+  return write('settings',store=>store.delete(key));
+}

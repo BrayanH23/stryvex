@@ -6,9 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:scanner": "esbuild src/nutritionScanner.js --bundle --minify --format=esm --target=safari15,chrome100 --legal-comments=eof --outfile=src/vendor/nutritionScanner.js"
   },
   "devDependencies": {
+    "@zxing/browser": "0.2.1",
+    "@zxing/library": "0.23.0",
+    "esbuild": "0.28.2",
     "vite": "^8.4.1"
   }
 }
