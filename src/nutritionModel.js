@@ -23,6 +23,11 @@ export function localDate(date=new Date()){
  const pad=n=>String(n).padStart(2,'0');
  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
 }
+export function localTomorrow(date=new Date()){
+ const next=new Date(date);
+ next.setDate(next.getDate()+1);
+ return localDate(next);
+}
 export function validDate(s){
  return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 }

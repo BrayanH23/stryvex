@@ -1,7 +1,8 @@
 import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
-import { barcode, entry, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
+import { barcode, entry, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
 
-let selectedDay=localDate(), pendingPlan=null;
+let lastToday=localDate(), selectedDay=lastToday, pendingPlan=null;
+const prettyDay=day=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(day));
 export function captureNutritionLink(hash){
  if(hash!=='#nutrition'&&!hash.startsWith('#nutrition?targets='))return false;
  const t=planFragment(hash);
@@ -15,12 +16,16 @@ const field=(label,name,value='',extra='')=>`<label class="nt-field">${label}<in
 const numeric=(label,name,value='')=>field(label,name,value,'type="text" inputmode="decimal" maxlength="8" required');
 const get=(f)=>Object.fromEntries(new FormData(f).entries());
 const fkey=code=>'nutrition:barcode:'+code;
-function groupList(items){
+function groupList(items,planned){
+ if(!items.length&&planned)return '<p class="muted nt-empty">Nothing planned yet. Add the meals you already know and fill in the rest later.</p>';
  if(!items.length)return '<p class="muted nt-empty">Nothing logged for this day. Scan a package or add a food by hand.</p>';
  return MEALS.map(meal=>{const meals=items.filter(x=>x.value.meal===meal);
  return meals.length?`<div class="nt-meal"><h3>${meal}</h3>${meals.map(({key,value:v})=>`<div class="nt-row"><div><strong>${esc(v.food.name)}</strong><small>${rounded(v.grams,'grams')} g · ${sumLine(portion(v.food,v.grams))}</small></div><button type="button" class="quiet-button" data-nt="edit" data-key="${esc(key)}" aria-label="Edit ${esc(v.food.name)}">Edit</button></div>`).join('')}</div>`:'';}).join('');
 }
 export function mountNutrition(root){
+ const mountedToday=localDate();
+ if(selectedDay===lastToday)selectedDay=mountedToday;
+ lastToday=mountedToday;
  let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null;
  const shell=(html)=>{root.innerHTML=html;};
  const status=(message)=>{const target=root.querySelector('[data-nt-status]');if(target)target.textContent=message;};
@@ -28,10 +33,19 @@ export function mountNutrition(root){
  const stopCamera=()=>{cameraVersion++;control?.stop();control=null;const v=root.querySelector('video');if(v){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;}};
  const stopLookup=()=>{requestVersion++;controller?.abort();controller=null;};
  const keyboardClose=(e)=>{if(e.key==='Escape'&&!root.querySelector('[data-nt-camera]')?.hidden)closeCamera();};
- const onVisibility=()=>{if(document.hidden)closeCamera();};
+ const onVisibility=()=>{
+  if(document.hidden){closeCamera();return;}
+  const today=localDate();
+  if(loaded&&!draftFood&&!saving&&lastToday!==today){
+   if(selectedDay===lastToday)selectedDay=today;
+   lastToday=today;
+   paint();
+  }
+ };
  const closeCamera=()=>{stopCamera();const box=root.querySelector('[data-nt-camera]');if(box)box.hidden=true;};
  document.addEventListener('visibilitychange',onVisibility);
  root.addEventListener('keydown',keyboardClose);
+ const isPlanned=()=>selectedDay>localDate();
  const dayItems=()=>records.filter(x=>x.key.startsWith('nutrition:entry:')&&x.value.date===selectedDay).reverse();
  const goals=()=>records.find(x=>x.key===GOAL_KEY)?.value||null;
  const recent=()=>{
@@ -43,8 +57,11 @@ export function mountNutrition(root){
   if(dead)return;
   closeCamera();stopLookup();editKey=null;draftFood=null;
   const items=dayItems(),target=goals(),sum=totals(items.map(row=>row.value)),rec=recent();
+  const today=localDate(),tomorrow=localTomorrow(),planned=isPlanned();
   shell(`<section class="nt-intro"><div class="nt-kicker">YOUR FUEL</div><h1>Nutrition</h1><p class="muted">Track what you eat, without leaving your training app.</p></section>
-  <section class="card nt-card" aria-label="Daily summary"><div class="nt-top"><h2>Daily totals</h2><label><span class="sr-only">Log date</span><input id="nt-day" type="date" value="${selectedDay}"></label></div>
+  <section class="card nt-card" aria-label="Daily summary"><div class="nt-top"><h2>${planned?'Planned totals':'Daily totals'}</h2><label><span class="sr-only">Log date</span><input id="nt-day" type="date" value="${selectedDay}"></label></div>
+  <div class="nt-days" role="group" aria-label="Quick date selection">${[['today','Today',today],['tomorrow','Tomorrow',tomorrow]].map(([key,label,date])=>`<button type="button" class="secondary-button" data-nt="${key}" aria-pressed="${selectedDay===date}">${label}</button>`).join('')}</div>
+  ${planned?'<p class="muted nt-note">These foods count toward the selected date only. You can edit them later.</p>':''}
   <div class="nt-stats">${NUTRI.map(k=>{const pct=target?.[k]>0?Math.min(100,Math.round(sum[k]*100/target[k])):0;return `<div class="nt-stat"><span>${LABEL[k]}</span><strong>${rounded(sum[k],k)} <small>${k==='kcal'?'kcal':'g'}</small></strong><div class="nt-track" aria-hidden="true"><i style="width:${pct}%"></i></div><small>${target?`of ${rounded(target[k],k)}`:'No target'}</small></div>`;}).join('')}</div></section>
   ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
   <section class="card nt-card" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
@@ -56,7 +73,7 @@ export function mountNutrition(root){
   </section>
   <p class="nt-message" data-nt-status role="status">${esc(message)}</p><section class="card nt-card" data-nt-editor hidden></section>
   ${rec.length?`<section class="card nt-card"><h2>Recent foods</h2><div class="nt-recent">${rec.map(x=>`<button type="button" class="secondary-button" data-nt="reuse" data-key="${esc(x.key)}">${esc(x.value.food.name)}</button>`).join('')}</div></section>`:''}
-  <section class="card nt-card"><h2>Food log</h2>${groupList(items)}</section>
+  <section class="card nt-card"><h2>${planned?'Planned meals':'Food log'}</h2>${groupList(items,planned)}</section>
   <details class="card nt-card nt-goals"><summary>Daily targets &amp; maintenance plan</summary>
   <p class="muted">Start with a steady target on training and rest days. Compare two weekly weight averages before changing calories. Nutrition entries are included in STRYVEX backups.</p>
   <form data-nt-form="goals" class="nt-stack"><div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,target?.[k])).join('')}</div><button class="primary-button">Save targets</button></form></details>`);
@@ -65,20 +82,21 @@ export function mountNutrition(root){
   const rows=await listNutrition();if(dead)return;
   records=rows;loaded=true;paint(message);
  }
- function editor(values={},old=null){
+ function editor(values={},old=null,reuse=null){
   if(dead)return;
   draftFood=values;editKey=old?.key||null;
   const section=root.querySelector('[data-nt-editor]');
   section.hidden=false;
-  section.innerHTML=`<div class="nt-top"><h2 tabindex="-1">${old?'Edit entry':'Log a portion'}</h2><button type="button" class="quiet-button" data-nt="canceledit">Close</button></div>
+  section.innerHTML=`<div class="nt-top"><h2 tabindex="-1">${old?'Edit entry':isPlanned()?'Plan a portion':'Log a portion'}</h2><button type="button" class="quiet-button" data-nt="canceledit">Close</button></div>
   <form data-nt-form="entry" class="nt-stack">
+   <p class="muted nt-note">${isPlanned()?'Planning for':'Food log for'} ${prettyDay(selectedDay)}</p>
    ${field('Food name','name',values.name,'maxlength="100" required')}
-   <div class="nt-inputs">${numeric('Label reference (g)','basis',values.basis??100)}${numeric('Amount you ate (g)','grams',old?.value.grams??'')}</div>
-   <p class="muted nt-note">Use the numbers from the label for the reference weight, not the weight you ate.${values.source==='off'?' Check imported values against your package.':''}</p>
+   <div class="nt-inputs">${numeric('Label reference (g)','basis',values.basis??100)}${numeric(isPlanned()?'Planned portion (g)':'Amount you ate (g)','grams',old?.value.grams??reuse?.grams??'')}</div>
+   <p class="muted nt-note">Use the nutrition numbers for the label’s reference weight, not your portion.${values.source==='off'?' Check imported values against your package.':''}</p>
    <div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,values[k])).join('')}</div>
-   <label class="nt-field">Meal<select name="meal">${MEALS.map(m=>`<option${m===(old?.value.meal||'Lunch')?' selected':''}>${m}</option>`).join('')}</select></label>
+   <label class="nt-field">Meal<select name="meal">${MEALS.map(m=>`<option${m===(old?.value.meal||reuse?.meal||'Lunch')?' selected':''}>${m}</option>`).join('')}</select></label>
    <output class="nt-portion" aria-live="polite"></output><p class="nt-error" data-nt-error role="alert"></p>
-   <button class="primary-button">${old?'Save changes':'Log food'}</button>
+   <button class="primary-button">${old?'Save changes':isPlanned()?'Plan food':'Log food'}</button>
    ${old?'<button type="button" class="quiet-button nt-remove" data-nt="remove">Delete this entry</button>':''}
    </form>`;
   updatePortion(section.querySelector('form'));
@@ -158,16 +176,28 @@ export function mountNutrition(root){
    if(kind==='goals'){await saveSetting(GOAL_KEY,goal(data));await refresh('Daily targets saved.');return;}
    const unchanged=draftFood?.source==='off'&&['name','basis',...NUTRI].every(k=>k==='name'?data[k].trim()===draftFood[k]:Number(data[k].replace(',','.'))===draftFood[k]);
    const checked=entry({date:selectedDay,meal:data.meal,grams:data.grams,food:{...data,code:draftFood?.code,source:unchanged?'off':'manual'}});
+   const editing=Boolean(editKey), planned=isPlanned();
    const key=editKey||'nutrition:entry:'+crypto.randomUUID();
    await saveSetting(key,checked);
    if(checked.food.code)try{await saveSetting(fkey(checked.food.code),checked.food);}catch{/* Entry is already saved. */}
-   await refresh(editKey?'Food entry updated.':'Food logged.');
+   await refresh(editing?'Food entry updated.':planned?'Food added to your plan.':'Food logged.');
   }catch(err){if(kind==='entry')error(err.message);else status(err.message);}
   finally{saving=false;}
  });
  root.addEventListener('input',e=>{const f=e.target.closest('[data-nt-form="entry"]');if(f){error('');updatePortion(f);}});
+ function selectDay(date,control){
+  if(saving||!validDate(date)){
+   const calendar=root.querySelector('#nt-day');if(calendar)calendar.value=selectedDay;return;
+  }
+  const today=localDate();
+  if(date===selectedDay&&lastToday===today)return;
+  lastToday=today;
+  selectedDay=date;
+  paint();
+  root.querySelector(control)?.focus({preventScroll:true});
+ }
  root.addEventListener('change',e=>{
-  if(e.target.id==='nt-day'&&validDate(e.target.value)){selectedDay=e.target.value;paint();}
+  if(e.target.id==='nt-day')selectDay(e.target.value,'#nt-day');
   if(e.target.matches('[data-nt-photo]')){const file=e.target.files?.[0];e.target.value='';photo(file);}
  });
  root.addEventListener('click',async e=>{
@@ -176,11 +206,12 @@ export function mountNutrition(root){
   const kind=b.dataset.nt;
   try{
    if(kind==='apply'&&pendingPlan&&!saving){saving=true;try{await saveSetting(GOAL_KEY,pendingPlan);pendingPlan=null;await refresh('Maintenance targets saved.');}finally{saving=false;}}
+   if(kind==='today'||kind==='tomorrow')selectDay(kind==='today'?localDate():localTomorrow(),`[data-nt="${kind}"]`);
    if(kind==='camera')camera();
    if(kind==='closecamera'){closeCamera();status('Camera closed.');}
    if(kind==='manual'){closeCamera();stopLookup();status('');editor();}
    if(kind==='canceledit'){root.querySelector('[data-nt-editor]').hidden=true;editKey=null;draftFood=null;root.querySelector('[data-nt="manual"]')?.focus();}
-   if(kind==='edit'||kind==='reuse'){closeCamera();stopLookup();const row=records.find(x=>x.key===b.dataset.key);if(row)editor(row.value.food,kind==='edit'?row:null);}
+   if(kind==='edit'||kind==='reuse'){closeCamera();stopLookup();const row=records.find(x=>x.key===b.dataset.key);if(row)editor(row.value.food,kind==='edit'?row:null,kind==='reuse'?row.value:null);}
    if(kind==='remove'&&editKey&&!saving&&confirm('Delete this food entry?')){await deleteNutritionEntry(editKey);await refresh('Food entry deleted.');}
   }catch(err){status(err.message);}
  });

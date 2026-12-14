@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { barcode, entry, food, fromProduct, goal, planFragment, portion, totals, validDate, validateNutritionSetting } from '../src/nutritionModel.js';
+import { barcode, entry, food, fromProduct, goal, localTomorrow, planFragment, portion, totals, validDate, validateNutritionSetting } from '../src/nutritionModel.js';
 const yogurt={name:'Example yoghurt',basis:175,kcal:140,protein:16,fat:3,carbs:12};
 const serves=(grams)=>entry({date:'2028-02-29',meal:'Lunch',grams,food:yogurt});
 test('gram portions use the label reference weight and sum before rounding',()=>{
@@ -36,4 +36,20 @@ test('nutrition goals and backup records are bounded and valid',()=>{
  assert.throws(()=>validateNutritionSetting('nutrition:entry:invalid',serves(125)));
  assert.throws(()=>validateNutritionSetting('nutrition:barcode:036000291452',{...yogurt,code:'3017620422003'}));
  assert.throws(()=>food({...yogurt,kcal:99999}));
+});
+
+test('tomorrow follows the local calendar at midnight and across month and year boundaries',()=>{
+ const start=new Date(2026,11,31,23,58);
+ assert.equal(localTomorrow(start),'2027-01-01');
+ assert.equal(start.getDate(),31);
+ assert.equal(localTomorrow(new Date(2028,1,28,23,58)),'2028-02-29');
+ assert.equal(localTomorrow(new Date(2026,2,7,23,58)),'2026-03-08');
+});
+
+test('a prelogged lunch stays on its chosen date when validated for backup',()=>{
+ const future=serves(150);
+ const result=validateNutritionSetting('nutrition:entry:f0000000-0000-4000-8000-000000000000',future);
+ assert.deepEqual(result,future);
+ assert.equal(result.date,'2028-02-29');
+ assert.equal(result.meal,'Lunch');
 });
