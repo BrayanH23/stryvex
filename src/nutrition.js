@@ -1,6 +1,7 @@
 import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
 import { barcode, entry, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
 import { foodSearchUrl, searchMatches } from './nutritionSearch.js';
+import { commonFood, splitFoodPortion, validPortion } from './commonFoods.js';
 
 let lastToday=localDate(), selectedDay=lastToday, pendingPlan=null;
 const prettyDay=day=>new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(day));
@@ -28,7 +29,7 @@ export function mountNutrition(root){
  if(selectedDay===lastToday)selectedDay=mountedToday;
  lastToday=mountedToday;
  let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null;
- let matches=[];
+ let matches=[], searchGrams=null;
  const nameCache=new Map();
  const shell=(html)=>{root.innerHTML=html;};
  const status=(message)=>{const target=root.querySelector('[data-nt-status]');if(target)target.textContent=message;};
@@ -75,7 +76,8 @@ export function mountNutrition(root){
   <div class="nt-stats">${NUTRI.map(k=>{const pct=target?.[k]>0?Math.min(100,Math.round(sum[k]*100/target[k])):0;return `<div class="nt-stat"><span>${LABEL[k]}</span><strong>${rounded(sum[k],k)} <small>${k==='kcal'?'kcal':'g'}</small></strong><div class="nt-track" aria-hidden="true"><i style="width:${pct}%"></i></div><small>${target?`of ${rounded(target[k],k)}`:'No target'}</small></div>`;}).join('')}</div></section>
   ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
   <section class="card nt-card" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
-   <form class="nt-lookup" data-nt-form="food-search"><label class="sr-only" for="nt-food-query">Food name</label><input id="nt-food-query" name="food-query" type="search" enterkeyhint="search" maxlength="100" placeholder="Search by food name or brand" autocomplete="off" required><button class="secondary-button">Search</button></form>
+   <form class="nt-lookup" data-nt-form="food-search"><label class="sr-only" for="nt-food-query">Food name</label><input id="nt-food-query" name="food-query" type="search" enterkeyhint="search" maxlength="100" placeholder="e.g. 1 medium egg or 2% milk" autocomplete="off" required><button class="secondary-button">Search</button></form>
+   <p class="muted nt-note">Try 1 cup 2% milk or search a name or brand.</p>
    <p class="nt-message" data-nt-search-status role="status"></p>
    <div class="nt-matches" data-nt-results aria-label="Food search results" hidden></div>
    <button type="button" class="primary-button nt-scan" data-nt="camera">Scan barcode</button>
@@ -95,7 +97,7 @@ export function mountNutrition(root){
   const rows=await listNutrition();if(dead)return;
   records=rows;loaded=true;paint(message);
  }
- function editor(values={},old=null,reuse=null){
+ function editor(values={},old=null,reuse=null,estimate=null){
   if(dead)return;
   draftFood=values;editKey=old?.key||null;
   const section=root.querySelector('[data-nt-editor]');
@@ -104,8 +106,9 @@ export function mountNutrition(root){
   <form data-nt-form="entry" class="nt-stack">
    <p class="muted nt-note">${isPlanned()?'Planning for':'Food log for'} ${prettyDay(selectedDay)}</p>
    ${field('Food name','name',values.name,'maxlength="100" required')}
-   <div class="nt-inputs">${numeric(isPlanned()?'Planned portion (g)':'Amount you ate (g)','grams',old?.value.grams??reuse?.grams??'')}${numeric('Label reference (g)','basis',values.basis??100)}</div>
-   <p class="muted nt-note">Use the nutrition numbers for the label’s reference weight, not your portion.${values.source==='off'?' Check imported values against your package.':''}</p>
+   ${!old&&!reuse&&!values.name&&!values.code?'<div data-nt-estimate hidden><button type="button" class="secondary-button" data-nt="use-estimate">Use nutrition estimate</button></div>':''}
+   <div class="nt-inputs">${numeric(isPlanned()?'Planned portion (g)':'Amount you ate (g)','grams',old?.value.grams??reuse?.grams??estimate?.grams??'')}${numeric(estimate?'Reference weight (g)':'Label reference (g)','basis',values.basis??100)}</div>
+   <p class="muted nt-note">${estimate?.url?`Estimate from <a href="${estimate.url}" target="_blank" rel="noopener noreferrer">${estimate.source}</a>.${estimate.approximate?` Portion estimated at ${estimate.grams} g. You can adjust it.`:''} ${esc(estimate.note)}`:`Use the nutrition numbers for the label’s reference weight, not your portion.${values.source==='off'?' Check imported values against your package.':''}`}</p>
    <div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,values[k])).join('')}</div>
    <label class="nt-field">Meal<select name="meal">${MEALS.map(m=>`<option${m===(old?.value.meal||reuse?.meal||'Lunch')?' selected':''}>${m}</option>`).join('')}</select></label>
    <output class="nt-portion" aria-live="polite"></output><p class="nt-error" data-nt-error role="alert"></p>
@@ -123,8 +126,12 @@ export function mountNutrition(root){
  async function lookupFood(input){
   if(saving)return;
   closeCamera();stopLookup();const ticket=requestVersion;
+  const estimate=commonFood(input);
+  if(estimate){status('');editor(estimate.item,null,null,estimate);return;}
+  const parsed=splitFoodPortion(input);
+  searchGrams=parsed.unit==='grams'&&validPortion(parsed.amount)?Math.round(parsed.amount*100)/100:null;
   let url;
-  try{url=foodSearchUrl(input);}catch(e){searchStatus(e.message);return;}
+  try{url=foodSearchUrl(parsed.query);}catch(e){searchStatus(e.message);return;}
   const cached=nameCache.get(url.href);
   if(cached&&Date.now()-cached.time<600000){showMatches(cached.items);searchStatus(cached.items.length?'Pick the product that matches your package.':'No complete match. Try the brand or scan the barcode.');return;}
   if(!navigator.onLine){searchStatus('You’re offline. Use Recent foods or Add manually.');return;}
@@ -137,7 +144,7 @@ export function mountNutrition(root){
    if(response.status===429){searchStatus('Food search is busy. Try again shortly or add it manually.');return;}
    if(!response.ok)throw Error('Search unavailable.');
    const payload=await response.json();if(dead||ticket!==requestVersion)return;
-   const items=searchMatches(payload,input);
+   const items=searchMatches(payload,parsed.query);
    if(nameCache.size>=12)nameCache.delete(nameCache.keys().next().value);
    nameCache.set(url.href,{items,time:Date.now()});
    showMatches(items);
@@ -223,7 +230,18 @@ export function mountNutrition(root){
   }catch(err){if(kind==='entry')error(err.message);else status(err.message);}
   finally{saving=false;}
  });
- root.addEventListener('input',e=>{if(e.target.id==='nt-food-query'){stopLookup();searchStatus('');}const f=e.target.closest('[data-nt-form="entry"]');if(f){error('');updatePortion(f);}});
+ const estimateForDraft=form=>{
+  const data=get(form);
+  if(NUTRI.some(key=>String(data[key]).trim()))return null;
+  return commonFood(data.name);
+ };
+ root.addEventListener('input',e=>{
+  if(e.target.id==='nt-food-query')stopLookup();
+  const f=e.target.closest('[data-nt-form="entry"]');if(!f)return;
+  error('');updatePortion(f);
+  const hint=f.querySelector('[data-nt-estimate]');
+  if(hint)hint.hidden=!estimateForDraft(f);
+ });
  function selectDay(date,control){
   if(saving||!validDate(date)){
    const calendar=root.querySelector('#nt-day');if(calendar)calendar.value=selectedDay;return;
@@ -246,10 +264,16 @@ export function mountNutrition(root){
   try{
    if(kind==='apply'&&pendingPlan&&!saving){saving=true;try{await saveSetting(GOAL_KEY,pendingPlan);pendingPlan=null;await refresh('Maintenance targets saved.');}finally{saving=false;}}
    if(kind==='today'||kind==='tomorrow')selectDay(kind==='today'?localDate():localTomorrow(),`[data-nt="${kind}"]`);
+   if(kind==='use-estimate'&&!saving){
+    const f=b.closest('form'), estimate=estimateForDraft(f);if(!estimate)return;
+    const previous=get(f);
+    if(previous.grams.trim()){estimate.grams=previous.grams;estimate.approximate=false;}
+    editor(estimate.item,null,{meal:previous.meal},estimate);
+   }
    if(kind==='pick-food'&&!saving){
     const result=matches[Number(b.dataset.match)];if(!result)return;
     stopLookup();closeCamera();searchStatus('');status('Check the label, then enter your portion in grams.');
-    editor(result.item);root.querySelector('[name="grams"]')?.focus();
+    editor(result.item,null,searchGrams===null?null:{grams:searchGrams});root.querySelector('[name="grams"]')?.focus();
    }
    if(kind==='camera'){searchStatus('');camera();}
    if(kind==='closecamera'){closeCamera();status('Camera closed.');}
