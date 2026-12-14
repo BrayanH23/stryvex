@@ -1,4 +1,4 @@
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 
 const CACHE_PREFIX = 'forge-app-';
 
@@ -26,6 +26,7 @@ const APP_FILES = [
   './src/cardio.js',
   './src/physique.js',
   './src/coach.js',
+  './src/coachingReport.js',
   './src/weeklyReview.js',
   './src/nutrition.js',
   './src/nutritionModel.js',

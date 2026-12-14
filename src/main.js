@@ -1,3 +1,4 @@
+import { buildCoachingReport, coachingRange, defaultCoachingRange, downloadCoachingReport } from './coachingReport.js';
 import { captureNutritionLink, mountNutrition } from './nutrition.js';
 import { renderProgressSpotlight } from './progressSpotlight.js';
 import { holdSeconds, mountRestTimer, restMs } from './restTimer.js';
@@ -19,6 +20,7 @@ import {
 import {
   openDatabase,
   getCompletedSessions,
+  getCoachingSettings,
   correctCompletedSet,
   deleteSession,
   getSetting,
@@ -1272,9 +1274,21 @@ function renderProgress() {
 }
 
 function renderProfile() {
+  const reportRange=defaultCoachingRange();
   app.innerHTML = `
     ${header()}
     <div class="studio-page-heading"><p class="eyebrow accent">Settings</p><h1>Your profile</h1></div>
+    <section id="coaching-export" class="section card stack profile-data">
+      <h2>Coaching export</h2>
+      <p class="muted">Share daily calorie and macro totals, weigh-ins, and completed workout sets for the dates you choose. Starts with the last 14 finished days.</p>
+      <div class="coach-export-dates">
+        <label>From<input id="coaching-from" type="date" value="${reportRange.from}" max="${reportRange.today}"></label>
+        <label>Through<input id="coaching-to" type="date" value="${reportRange.to}" max="${reportRange.today}"></label>
+      </div>
+      <button type="button" class="primary-button" data-action="export-coaching">Download coaching report</button>
+      <p id="coaching-export-status" class="muted" role="status"></p>
+      <p class="muted profile-privacy">No photos, food names, workout notes, or other body measurements. The file is created on this device. Nothing is sent unless you share it.</p>
+    </section>
     <section class="section card stack profile-data">
       <h2>Backups</h2>
       <p class="muted">Your training log is stored on this device. Export a copy before switching devices.</p>
@@ -1659,6 +1673,23 @@ if (button.dataset.custom) {
   if(e&&['remove-set','substitute'].includes(action))clearDrafts(session,e);
   render('workout',false);
   return;
+}
+if(button.dataset.action==='export-coaching'){
+ const status=app.querySelector('#coaching-export-status');
+ try{
+  const {from,to}=coachingRange(app.querySelector('#coaching-from').value,app.querySelector('#coaching-to').value);
+  const [settings,sessions]=await Promise.all([getCoachingSettings(from,to),getCompletedSessions()]);
+  if(!button.isConnected)return;
+  const report=buildCoachingReport({from,to,settings,sessions});
+  const logged=report.nutrition.days.filter(day=>day.itemCount).length;
+  if(!logged&&!report.weighIns.length&&!report.workouts.length){
+   status.textContent='No nutrition, weigh-ins, or completed sets in this date range.';
+   return;
+  }
+  downloadCoachingReport(report);
+  status.textContent=`Report saved to Downloads or Files. ${logged} days with food logged · ${report.weighIns.length} weigh-ins · ${report.workouts.length} workouts.`;
+ }catch(error){status.textContent=error.message||'Could not create the coaching report.';}
+ return;
 }
 if (button.dataset.action === 'export-backup') {
   const result = await downloadBackup();

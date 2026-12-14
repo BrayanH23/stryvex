@@ -317,3 +317,13 @@ export async function deleteNutritionEntry(key){
   if(typeof key!=='string'||!/^nutrition:entry:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(key))throw Error('Invalid food entry.');
   return write('settings',store=>store.delete(key));
 }
+
+// Fetch only the settings needed for the coaching report, never photos or the full backup.
+export async function getCoachingSettings(from,to){
+ const [entries,weighIns,targets]=await Promise.all([
+  read('settings',store=>store.getAll(IDBKeyRange.bound('nutrition:entry:','nutrition:entry:\uffff'))),
+  read('settings',store=>store.getAll(IDBKeyRange.bound('physique:'+from,'physique:'+to))),
+  read('settings',store=>store.get('nutrition:goals')),
+ ]);
+ return [...entries,...weighIns,...(targets?[targets]:[])];
+}
