@@ -43,11 +43,14 @@ export function planFragment(hash){
 export function food(v){
  const name=typeof v?.name==='string'?v.name.trim():'';
  if(!name||name.length>100)throw Error('Enter a food name (up to 100 characters).');
- const basis=num(v.basis,0.1,3000);
- const nutrients=Object.fromEntries(NUTRI.map(k=>[k,num(v[k],0,k==='kcal'?27000:3000)]));
- if(nutrients.kcal>basis*9.5+2||NUTRI.slice(1).some(k=>nutrients[k]>basis+1))throw Error('These values don’t fit the reference weight. Check the label and serving size.');
+ if(v.unit!==undefined&&v.unit!=='grams'&&v.unit!=='serving')throw Error('Choose grams or servings.');
+ const serving=v.unit==='serving';
+ const basis=serving?num(v.basis,1,1):num(v.basis,0.1,3000);
+ const nutrients=Object.fromEntries(NUTRI.map(k=>[k,num(v[k],0,k==='kcal'?(serving?12000:27000):3000)]));
+ if(serving&&(v.code||v.source==='off'))throw Error('Barcode foods use grams.');
+ if(!serving&&(nutrients.kcal>basis*9.5+2||NUTRI.slice(1).some(k=>nutrients[k]>basis+1)))throw Error('These values don’t fit the reference weight. Check the label and serving size.');
  const code=v.code?barcode(v.code):null;
- return {name,basis,...nutrients,code,source:v.source==='off'?'off':'manual'};
+ return {name,basis,...nutrients,code,source:v.source==='off'?'off':'manual',...(serving?{unit:'serving'}:{})};
 }
 export function fromProduct(response,code){
  if(response?.status!==1||!response.product)return null;
@@ -61,15 +64,20 @@ export function fromProduct(response,code){
 }
 export function entry(v){
  if(!validDate(v?.date)||!MEALS.includes(v.meal))throw Error('Choose a valid date and meal.');
- return {date:v.date,meal:v.meal,grams:num(v.grams,0.1,3000),food:food(v.food)};
+ const item=food(v.food), serving=item.unit==='serving';
+ if((serving&&v.grams!==undefined)||(!serving&&v.servings!==undefined))throw Error('Use the portion unit that matches this food.');
+ const amount=serving?{servings:num(v.servings,0.01,100)}:{grams:num(v.grams,0.1,3000)};
+ return {date:v.date,meal:v.meal,...amount,food:item};
 }
-export function portion(f,grams){
- const weight=num(grams,0.1,3000);
- return Object.fromEntries(NUTRI.map(k=>[k,f[k]*weight/f.basis]));
+export const entryAmount=value=>value.food.unit==='serving'?value.servings:value.grams;
+export function portion(f,amount){
+ const serving=f.unit==='serving';
+ const scale=num(amount,serving?0.01:0.1,serving?100:3000)/f.basis;
+ return Object.fromEntries(NUTRI.map(k=>[k,f[k]*scale]));
 }
 export function totals(entries){
  const sum={kcal:0,protein:0,fat:0,carbs:0};
- for(const e of entries){const p=portion(e.food,e.grams);for(const k of NUTRI)sum[k]+=p[k];}
+ for(const e of entries){const p=portion(e.food,entryAmount(e));for(const k of NUTRI)sum[k]+=p[k];}
  return sum;
 }
 export function validateNutritionSetting(key,value){
