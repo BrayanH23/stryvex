@@ -4,7 +4,11 @@ const canada='https://www.canada.ca/en/health-canada/services/food-nutrition/hea
 const usda=id=>`https://fdc.nal.usda.gov/food-details/${id}/nutrients`;
 const milk=(name,aliases,kcal,protein,fat,carbs)=>({name,aliases,basis:258,kcal,protein,fat,carbs,cup:258,ml:258/250,url:canada,source:'Health Canada',note:'One Canadian metric cup is 250 mL.'});
 const basic=(name,aliases,id,kcal,protein,fat,carbs,extra={})=>({name,aliases,basis:100,kcal,protein,fat,carbs,url:usda(id),source:'USDA FoodData Central',...extra});
+const grainSource='https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/nutrient-data/table-2-breads-cereals-other-grain-products-nutrient-value-some-common-foods-2008.html';
+const cookedRice=(name,aliases)=>({name,aliases,basis:83,kcal:109,protein:2,fat:0,carbs:24,cup:166,url:grainSource,source:'Health Canada',note:'Plain cooked rice. Estimated from the cooked white long-grain reference; use cooked weight. No oil or butter included.'});
 const catalog=[
+ cookedRice('Cooked basmati rice (estimate)',['cooked basmati rice','basmati rice cooked','plain cooked basmati rice','riz basmati cuit','basmati cuit']),
+ cookedRice('Cooked white rice',['cooked white rice','white rice cooked','plain cooked white rice','cooked long grain white rice','riz blanc cuit','riz blanc a grains longs cuit']),
  basic('Whole egg (plain)',['egg','eggs','whole egg','whole eggs','raw egg','raw eggs','chicken egg','chicken eggs','oeuf','oeufs','oeuf entier','oeufs entiers'],171287,143,12.56,9.51,0.72,{sizes:{small:38,medium:44,large:50,'extra large':56,jumbo:63},defaultSize:'large',note:'Whole egg without the shell, using the raw reference. Log any cooking oil separately.'}),
  basic('Hard-boiled egg',['hard boiled egg','hard boiled eggs','boiled egg','boiled eggs','oeuf dur','oeufs durs'],173424,155,12.58,10.61,1.12,{sizes:{large:50},defaultSize:'large'}),
  basic('Egg white',['egg white','egg whites','raw egg white','raw egg whites','blanc d oeuf','blancs d oeufs'],172183,52,10.9,0.17,0.73,{sizes:{large:33},defaultSize:'large',cup:243}),
