@@ -50,7 +50,24 @@ export function food(v){
  if(serving&&(v.code||v.source==='off'))throw Error('Barcode foods use grams.');
  if(!serving&&(nutrients.kcal>basis*9.5+2||NUTRI.slice(1).some(k=>nutrients[k]>basis+1)))throw Error('These values don’t fit the reference weight. Check the label and serving size.');
  const code=v.code?barcode(v.code):null;
- return {name,basis,...nutrients,code,source:v.source==='off'?'off':'manual',...(serving?{unit:'serving'}:{})};
+ const servingGrams=code&&v.servingGrams!==undefined&&String(v.servingGrams).trim()!==''?num(v.servingGrams,0.1,3000):null;
+ return {name,basis,...nutrients,code,source:v.source==='off'?'off':'manual',...(serving?{unit:'serving'}:{}),...(servingGrams?{servingGrams}:{})};
+}
+export function barcodePortionGrams(servingGrams,servings){
+ const weight=num(servingGrams,0.1,3000), count=num(servings,0.01,100);
+ return num(Math.round(weight*count*100)/100,0.1,3000);
+}
+function servingWeight(p){
+ const label=String(p.serving_size??'').trim().toLowerCase();
+ if(label&&/\d\s*[×x*]\s*\d|[×x]\s*\d|\b(?:pack|package|container|emballage|paquet)\b|\d\s*(?:-|–|\/)[ ]*\d|\bper 100\b/.test(label))return null;
+ const hits=[...label.matchAll(/(?:^|[ (])(\d+(?:[.,]\d{1,2})?)\s*(?:g|grams?|grammes?)(?=[ ).,;]|$)/g)];
+ const structured=String(p.serving_quantity_unit??'').trim().toLowerCase();
+ if(hits.length>1||structured&&!/^(?:g|grams?|grammes?)$/.test(structured))return null;
+ try{
+  const parsed=hits.length?num(hits[0][1],0.1,3000):null;
+  const reported=structured&&p.serving_quantity!=null?num(p.serving_quantity,0.1,3000):null;
+  return parsed&&reported&&parsed!==reported?null:parsed??reported;
+ }catch{return null;}
 }
 export function fromProduct(response,code){
  if(response?.status!==1||!response.product)return null;
@@ -60,14 +77,20 @@ export function fromProduct(response,code){
  if([p.product_quantity_unit,p.serving_quantity_unit,p.nutrition_data_per,p.serving_size,p.quantity].some(isVolume))return null;
  const keys=['energy-kcal_100g','proteins_100g','fat_100g','carbohydrates_100g'];
  if(keys.some(k=>typeof n[k]!=='number'||!Number.isFinite(n[k])))return null;
- try{return food({name:p.product_name.trim().slice(0,100),basis:100,code,source:'off',...Object.fromEntries(NUTRI.map((k,i)=>[k,Math.round(n[keys[i]]*100)/100]))});}catch{return null;}
+ try{return food({name:p.product_name.trim().slice(0,100),basis:100,code,source:'off',servingGrams:servingWeight(p)??undefined,...Object.fromEntries(NUTRI.map((k,i)=>[k,Math.round(n[keys[i]]*100)/100]))});}catch{return null;}
 }
 export function entry(v){
  if(!validDate(v?.date)||!MEALS.includes(v.meal))throw Error('Choose a valid date and meal.');
  const item=food(v.food), serving=item.unit==='serving';
  if((serving&&v.grams!==undefined)||(!serving&&v.servings!==undefined))throw Error('Use the portion unit that matches this food.');
  const amount=serving?{servings:num(v.servings,0.01,100)}:{grams:num(v.grams,0.1,3000)};
- return {date:v.date,meal:v.meal,...amount,food:item};
+ let barcodeServings;
+ if(v.barcodeServings!==undefined){
+  if(!item.servingGrams||serving)throw Error('Enter the weight of one serving.');
+  barcodeServings=num(v.barcodeServings,0.01,100);
+  if(barcodePortionGrams(item.servingGrams,barcodeServings)!==amount.grams)throw Error('The serving count and grams don’t match.');
+ }
+ return {date:v.date,meal:v.meal,...amount,food:item,...(barcodeServings===undefined?{}:{barcodeServings})};
 }
 export const entryAmount=value=>value.food.unit==='serving'?value.servings:value.grams;
 export function portion(f,amount){

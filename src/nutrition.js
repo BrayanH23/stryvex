@@ -1,5 +1,5 @@
 import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
-import { barcode, entry, entryAmount, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
+import { barcode, barcodePortionGrams, entry, entryAmount, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
 import { foodSearchUrl, searchMatches } from './nutritionSearch.js';
 import { commonFood, commonFoodSuggestions, splitFoodPortion, validPortion } from './commonFoods.js';
 import { parseRestaurantFacts, restaurantLookup } from './restaurantNutrition.js';
@@ -14,7 +14,7 @@ export function captureNutritionLink(hash){
 }
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const rounded=(v,k)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:k==='kcal'?0:k==='servings'?2:1}).format(v);
-const amountLabel=v=>v.food.unit==='serving'?`${rounded(v.servings,'servings')} ${v.servings===1?'serving':'servings'}`:`${rounded(v.grams,'grams')} g`;
+const amountLabel=v=>v.barcodeServings!==undefined?`${rounded(v.barcodeServings,'servings')} ${v.barcodeServings===1?'serving':'servings'} (${rounded(v.grams,'grams')} g)`:v.food.unit==='serving'?`${rounded(v.servings,'servings')} ${v.servings===1?'serving':'servings'}`:`${rounded(v.grams,'grams')} g`;
 const formatEnergy=(value)=>rounded(value,'kcal')+' kcal';
 const macroText=(v)=>`${rounded(v.protein,'protein')} g protein · ${rounded(v.carbs,'carbs')} g carbs · ${rounded(v.fat,'fat')} g fat`;
 const sumLine=(v)=>`${rounded(v.kcal,'kcal')} kcal · ${rounded(v.protein,'protein')} P · ${rounded(v.fat,'fat')} F · ${rounded(v.carbs,'carbs')} C`;
@@ -51,7 +51,7 @@ export function mountNutrition(root){
  const mountedToday=localDate();
  if(selectedDay===lastToday)selectedDay=mountedToday;
  lastToday=mountedToday;
- let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null;
+ let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null, barcodeDraft=null;
  let matches=[], restaurantMatches=[], estimateMatches=[], searchGrams=null, manualDrafts={};
  const nameCache=new Map();
  const shell=(html)=>{root.innerHTML=html;};
@@ -144,24 +144,41 @@ export function mountNutrition(root){
   const rows=await listNutrition();if(dead)return;
   records=rows;loaded=true;paint(message);
  }
- function editor(values={},old=null,reuse=null,estimate=null,manual=false){
+ function editor(values={},old=null,reuse=null,estimate=null,manual=false,barcodeMode=null){
   if(dead)return;
   draftFood=values;editKey=old?.key||null;
   const section=root.querySelector('[data-nt-editor]');
   const serving=values.unit==='serving';
+  const packaged=Boolean(values.code);
+  const portionData=old?.value??reuse??{};
+  const gramCount=values.grams??portionData.grams??estimate?.grams??'';
+  const packCount=values.barcodeServings??portionData.barcodeServings??1;
+  const byPackage=packaged&&(barcodeMode?barcodeMode==='serving':(portionData.barcodeServings!==undefined||(!old&&!reuse&&Boolean(values.servingGrams))));
+  if(packaged&&barcodeMode===null)barcodeDraft={old,reuse,original:values};
+  else if(!packaged)barcodeDraft=null;
+  const amountFields=serving?numeric(isPlanned()?'Servings to plan':'Servings eaten','servings',old?.value.servings??reuse?.servings??values.servings??estimate?.servings??1):
+   byPackage?`<div class="nt-inputs">${numeric(isPlanned()?'Servings to plan':'Servings eaten','barcodeServings',packCount)}${numeric('One serving weighs (g)','servingGrams',values.servingGrams??'')}</div>`:
+   `<div class="nt-inputs">${numeric(isPlanned()?'Planned portion (g)':'Amount you ate (g)','grams',gramCount)}${!packaged?numeric(estimate?'Reference weight (g)':'Label reference (g)','basis',values.basis??100):''}</div>`;
+  const macroFields=`<div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(serving?' per serving':'')+(k==='kcal'?' (kcal)':' (g)'),k,values[k])).join('')}</div>`;
+  const labelFields=`<div class="nt-stack">${numeric('Nutrition values below are for (g)','basis',values.basis??100)}${macroFields}</div>`;
   section.hidden=false;
   section.innerHTML=`<div class="nt-top"><h2 tabindex="-1">${old?'Edit entry':isPlanned()?'Plan a portion':'Log a portion'}</h2><button type="button" class="quiet-button" data-nt="canceledit">Close</button></div>
-  <form data-nt-form="entry" data-unit="${serving?'serving':'grams'}" class="nt-stack">
+  <form data-nt-form="entry" data-unit="${serving?'serving':'grams'}" data-package-mode="${byPackage?'serving':packaged?'grams':''}" class="nt-stack">
    <p class="muted nt-note">${isPlanned()?'Planning for':'Food log for'} ${prettyDay(selectedDay)}</p>
    ${field('Food name','name',values.name,'maxlength="100" required')}
+   ${packaged?`<div class="nt-days" role="group" aria-label="Measure barcode food by">
+    <button type="button" class="secondary-button" data-nt="package-serving" aria-pressed="${byPackage}">By serving</button>
+    <button type="button" class="secondary-button" data-nt="package-grams" aria-pressed="${!byPackage}">By grams</button>
+   </div>`:''}
    ${manual?`<div class="nt-days" role="group" aria-label="Measure food by">
     <button type="button" class="secondary-button" data-nt="measure-grams" aria-pressed="${!serving}">By grams</button>
     <button type="button" class="secondary-button" data-nt="measure-serving" aria-pressed="${serving}">By serving</button>
    </div>`:''}
    ${manual&&!serving?'<div data-nt-estimate hidden><button type="button" class="secondary-button" data-nt="use-estimate">Use nutrition estimate</button></div>':''}
-   ${serving?numeric(isPlanned()?'Servings to plan':'Servings eaten','servings',old?.value.servings??reuse?.servings??values.servings??estimate?.servings??1):`<div class="nt-inputs">${numeric(isPlanned()?'Planned portion (g)':'Amount you ate (g)','grams',old?.value.grams??reuse?.grams??estimate?.grams??values.grams??'')}${numeric(estimate?'Reference weight (g)':'Label reference (g)','basis',values.basis??100)}</div>`}
-   <p class="muted nt-note">${serving&&estimate?.url?`Canadian menu data: <a href="${esc(estimate.url)}" target="_blank" rel="noopener noreferrer">${esc(estimate.source)}</a>. ${esc(estimate.note)}`:serving?'Enter the calories and macros for one serving. If the numbers are for the whole recipe and you ate it all, enter 1.':estimate?.url?`Estimate from <a href="${estimate.url}" target="_blank" rel="noopener noreferrer">${estimate.source}</a>.${estimate.approximate?` Portion estimated at ${estimate.grams} g. You can adjust it.`:''} ${esc(estimate.note)}`:`Use the nutrition numbers for the label’s reference weight, not your portion.${values.source==='off'?' Check imported values against your package.':''}`}</p>
-   <div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(serving?' per serving':'')+(k==='kcal'?' (kcal)':' (g)'),k,values[k])).join('')}</div>
+   ${amountFields}
+   ${packaged?`<p class="muted nt-note">${byPackage?'Use the grams printed next to one serving, not the whole package.':'Enter the amount you ate in grams. Choose By serving to use the package’s serving size.'}</p>
+    <details class="nt-scan-options"${NUTRI.some(k=>values[k]===undefined||values[k]==='')?' open':''}><summary>Nutrition label details</summary><div class="nt-scan-options-body">${labelFields}</div></details>`:
+    `<p class="muted nt-note">${serving&&estimate?.url?`Canadian menu data: <a href="${esc(estimate.url)}" target="_blank" rel="noopener noreferrer">${esc(estimate.source)}</a>. ${esc(estimate.note)}`:serving?'Enter the calories and macros for one serving. If the numbers are for the whole recipe and you ate it all, enter 1.':estimate?.url?`Estimate from <a href="${esc(estimate.url)}" target="_blank" rel="noopener noreferrer">${esc(estimate.source)}</a>.${estimate.approximate?` Portion estimated at ${estimate.grams} g. You can adjust it.`:''} ${esc(estimate.note)}`:'Use the nutrition numbers for the label’s reference weight, not your portion.'}</p>${macroFields}`}
    <label class="nt-field">Meal<select name="meal">${MEALS.map(m=>`<option${m===(old?.value.meal||reuse?.meal||values.meal||'Lunch')?' selected':''}>${m}</option>`).join('')}</select></label>
    <output class="nt-portion" aria-live="polite"></output><p class="nt-error" data-nt-error role="alert"></p>
    <button class="primary-button">${old?'Save changes':isPlanned()?'Plan food':'Log food'}</button>
@@ -175,7 +192,9 @@ export function mountNutrition(root){
   try{
    const raw=get(f),serving=f.dataset.unit==='serving';
    const item=food({...raw,name:raw.name||'Food',basis:serving?1:raw.basis,unit:f.dataset.unit});
-   out.textContent=`Your portion: ${sumLine(portion(item,serving?raw.servings:raw.grams))}`;
+   const measured=f.dataset.packageMode==='serving';
+   const amount=measured?barcodePortionGrams(raw.servingGrams,raw.barcodeServings):serving?raw.servings:raw.grams;
+   out.textContent=`Your portion: ${sumLine(portion(item,amount))}${measured?` · ${rounded(amount,'grams')} g`:''}`;
   }
   catch{out.textContent='Enter your portion to see its totals.';}
  }
@@ -234,21 +253,27 @@ export function mountNutrition(root){
   try{
    const local=(await listNutrition()).find(x=>x.key===fkey(code));
    if(dead||ticket!==requestVersion)return;
-   if(local){status('Found on this device.');editor(local.value);return;}
+   if(local&&(local.value.servingGrams||local.value.source!=='off'||!navigator.onLine)){status('Found on this device.');editor(local.value);return;}
+   const showCached=()=>{if(!local)return false;status('Found on this device. Check your package for its serving weight.');editor(local.value);return true;};
    if(!navigator.onLine){status('You’re offline. Add this label manually; STRYVEX will remember its barcode.');editor({code});return;}
    controller=new AbortController();const signal=controller.signal;
    const timer=setTimeout(()=>controller?.signal===signal&&controller.abort(),8500);
    status('Looking up this package…');
    try{
-    const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=code,product_name,nutriments,nutrition_data_per,product_quantity_unit,quantity,serving_size,serving_quantity_unit',{signal,referrerPolicy:'no-referrer',credentials:'omit'});
+    const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=code,product_name,nutriments,nutrition_data_per,product_quantity_unit,quantity,serving_size,serving_quantity,serving_quantity_unit',{signal,referrerPolicy:'no-referrer',credentials:'omit'});
     if(dead||ticket!==requestVersion)return;
-    if(response.status===404){status('No match. Enter the nutrition label once and reuse it next time.');editor({code});return;}
+    if(response.status===404){if(showCached())return;status('No match. Enter the nutrition label once and reuse it next time.');editor({code});return;}
     if(!response.ok)throw Error('Lookup unavailable.');
     const result=await response.json();if(dead||ticket!==requestVersion)return;
     const match=fromProduct(result,code);
+    if(local){
+     if(!match?.servingGrams){showCached();return;}
+     status('Found on this device. Check the serving size on the package.');
+     editor({...local.value,servingGrams:match.servingGrams});return;
+    }
     status(match?'Found on Open Food Facts. Check the package before logging.':'No reliable gram-based match. Enter the values from your label.');
     editor(match||{code});
-   }finally{clearTimeout(timer);}
+   }catch(err){if(!dead&&ticket===requestVersion&&showCached())return;throw err;}finally{clearTimeout(timer);}
   }catch{if(!dead&&ticket===requestVersion){status('Online lookup didn’t finish. You can enter the label manually.');editor({code});}}
  }
  async function camera(){
@@ -286,6 +311,7 @@ export function mountNutrition(root){
   finally{URL.revokeObjectURL(url);}
  }
  let saving=false;
+ root.addEventListener('invalid',e=>{const details=e.target.closest('details');if(details)details.open=true;},true);
  root.addEventListener('submit',async e=>{
   const f=e.target,kind=f.dataset.ntForm;if(!kind)return;e.preventDefault();e.stopPropagation();
   if(kind==='lookup'){await lookup(get(f).barcode);return;}
@@ -305,10 +331,11 @@ export function mountNutrition(root){
   try{
    const data=get(f);
    if(kind==='goals'){await saveSetting(GOAL_KEY,goal(data));await refresh('Daily targets saved.');return;}
-   const unchanged=draftFood?.source==='off'&&['name','basis',...NUTRI].every(k=>k==='name'?data[k].trim()===draftFood[k]:Number(data[k].replace(',','.'))===draftFood[k]);
+   const unchanged=(barcodeDraft?.original.source??draftFood?.source)==='off'&&['name','basis',...NUTRI].every(k=>k==='name'?data[k].trim()===(barcodeDraft?.original??draftFood)[k]:Number(data[k].replace(',','.'))===(barcodeDraft?.original??draftFood)[k]);
    const serving=f.dataset.unit==='serving';
-   const amount=serving?{servings:data.servings}:{grams:data.grams};
-   const checked=entry({date:selectedDay,meal:data.meal,...amount,food:{...data,basis:serving?1:data.basis,unit:f.dataset.unit,code:draftFood?.code,source:unchanged?'off':'manual'}});
+   const measured=f.dataset.packageMode==='serving';
+   const amount=measured?{grams:barcodePortionGrams(data.servingGrams,data.barcodeServings),barcodeServings:data.barcodeServings}:serving?{servings:data.servings}:{grams:data.grams};
+   const checked=entry({date:selectedDay,meal:data.meal,...amount,food:{...data,basis:serving?1:data.basis,unit:f.dataset.unit,code:draftFood?.code,servingGrams:data.servingGrams??draftFood?.servingGrams,source:unchanged?'off':'manual'}});
    const editing=Boolean(editKey), planned=isPlanned();
    const key=editKey||'nutrition:entry:'+crypto.randomUUID();
    await saveSetting(key,checked);
@@ -324,7 +351,6 @@ export function mountNutrition(root){
  };
  root.addEventListener('input',e=>{
   if(e.target?.id==='nt-food-query'){stopLookup();return;}
-  if(e.target.id==='nt-food-query')stopLookup();
   const f=e.target.closest('[data-nt-form="entry"]');if(!f)return;
   error('');updatePortion(f);
   const hint=f.querySelector('[data-nt-estimate]');
@@ -374,6 +400,20 @@ export function mountNutrition(root){
    if(kind==='camera'){searchStatus('');camera();}
    if(kind==='closecamera'){closeCamera();status('Camera closed.');}
    if(kind==='manual'){closeCamera();stopLookup();status('');manualDrafts={};editor({},null,null,null,true);}
+   if((kind==='package-grams'||kind==='package-serving')&&!saving&&barcodeDraft){
+    const f=b.closest('form'), previous=get(f), next=kind==='package-grams'?'grams':'serving';
+    if(f.dataset.packageMode===next)return;
+    const values={...draftFood,...previous};
+    if(next==='grams'){
+     try{values.grams=barcodePortionGrams(previous.servingGrams,previous.barcodeServings);}catch{values.grams='';}
+    }else if(previous.grams&&values.servingGrams){
+     const raw=Number(previous.grams.replace(',','.'))/Number(String(values.servingGrams).replace(',','.'));
+     const count=Math.round(raw*100)/100;
+     try{values.barcodeServings=barcodePortionGrams(values.servingGrams,count)===Number(previous.grams.replace(',','.'))?count:'';}catch{values.barcodeServings='';}
+    }else if(previous.grams)values.barcodeServings='';
+    editor(values,barcodeDraft.old,barcodeDraft.reuse,null,false,next);
+    root.querySelector(`[data-nt="${kind}"]`)?.focus();
+   }
    if((kind==='measure-grams'||kind==='measure-serving')&&!saving){
     const f=b.closest('form'), previous=get(f), next=kind==='measure-grams'?'grams':'serving';
     if(f.dataset.unit===next)return;
