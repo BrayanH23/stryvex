@@ -1,4 +1,4 @@
-const VERSION = '1.12.0';
+const VERSION = '1.12.1';
 
 const CACHE_PREFIX = 'forge-app-';
 
@@ -32,6 +32,7 @@ const APP_FILES = [
   './src/nutritionModel.js',
   './src/nutritionSearch.js',
   './src/commonFoods.js',
+  './src/nutritionTypos.js',
   './src/restaurantNutrition.js',
   './src/restaurantMenus.js',
   './src/vendor/nutritionScanner.js',

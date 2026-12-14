@@ -1,4 +1,5 @@
 import { food } from './nutritionModel.js';
+import { typoScore } from './nutritionTypos.js';
 
 const canada='https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/nutrient-data/table-6-dairy-foods-other-related-products-nutrient-value-some-common-foods-2008.html';
 const usda=id=>`https://fdc.nal.usda.gov/food-details/${id}/nutrients`;
@@ -14,6 +15,7 @@ const catalog=[
  basic('Egg white',['egg white','egg whites','raw egg white','raw egg whites','blanc d oeuf','blancs d oeufs'],172183,52,10.9,0.17,0.73,{sizes:{large:33},defaultSize:'large',cup:243}),
  milk('2% milk',['2% milk','milk 2%','2 percent milk','2 per cent milk','lait 2%','lait a 2%','2% lait'],129,9,5,12),
  milk('1% milk',['1% milk','milk 1%','1 percent milk','lait 1%','lait a 1%'],108,9,3,13),
+ basic('Clementine',['clementine','clementines','peeled clementine','clementine pelee'],168195,47,0.85,0.15,12.02,{sizes:{standard:74},defaultSize:'standard',note:'One standard fruit is estimated at 74 g without the peel. Use the peeled weight if you weigh it.'}),
  basic('Banana',['banana','bananas','banane','bananes'],173944,89,1.09,0.33,22.84,{sizes:{'extra small':81,small:101,medium:118,large:136,'extra large':152},defaultSize:'medium',note:'Edible weight, without the peel.'}),
  basic('Apple (with skin)',['apple','apples','pomme','pommes','apple with skin'],171688,52,0.26,0.17,13.81,{sizes:{'extra small':101,small:149,medium:182,large:223},defaultSize:'medium'}),
  basic('Blueberries',['blueberry','blueberries','bleuet','bleuets'],171711,57,0.74,0.33,14.49,{cup:148,note:'Cup weight is for whole berries.'}),
@@ -49,7 +51,7 @@ export function splitFoodPortion(input){
  return {query:q,amount:null,unit:null};
 }
 export const validPortion=amount=>Number.isFinite(amount)&&amount>=0.1&&amount<=3000;
-export function commonFood(input){
+function readPortion(input){
  const parsed=splitFoodPortion(input);
  let {query,amount,unit}=parsed, size=null;
  if(!unit){
@@ -59,7 +61,9 @@ export function commonFood(input){
  const sizes=[...query.matchAll(sizePattern)];
  if(sizes.length>1)return null;
  if(sizes.length){size=SIZE[sizes[0][1]];query=query.replace(sizePattern,' ').replace(/\s+/g,' ').trim();}
- const hit=catalog.find(item=>item.aliases.includes(query));
+ return {query,amount,unit,size};
+}
+function estimate(hit,{amount,unit,size}){
  if(!hit||size&&!hit.sizes?.[size])return null;
  const byCount=hit.sizes?.[size||hit.defaultSize], standard=hit.cup??byCount;
  let grams;
@@ -72,4 +76,18 @@ export function commonFood(input){
   item:food(hit),grams:grams===undefined?'':Math.round(grams*100)/100,
   url:hit.url,source:hit.source,note:hit.note||'',approximate:unit!=='grams'&&grams!==undefined
  };
+}
+
+export function commonFood(input){
+ const parsed=readPortion(input);
+ return parsed?estimate(catalog.find(item=>item.aliases.includes(parsed.query)),parsed):null;
+}
+export function commonFoodSuggestions(input){
+ const parsed=readPortion(input);
+ if(!parsed||!parsed.query||catalog.some(item=>item.aliases.includes(parsed.query)))return [];
+ const ranked=catalog.map(item=>({
+  result:estimate(item,parsed),
+  score:Math.min(...item.aliases.map(alias=>typoScore(parsed.query,alias)))
+ })).filter(x=>x.result&&Number.isFinite(x.score)).sort((a,b)=>a.score-b.score);
+ return ranked.filter(x=>x.score===ranked[0]?.score).slice(0,3).map(x=>x.result);
 }

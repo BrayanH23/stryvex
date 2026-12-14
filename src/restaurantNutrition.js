@@ -1,5 +1,6 @@
 import { food } from './nutritionModel.js';
 import { restaurantMenus } from './restaurantMenus.js';
+import { typoScore } from './nutritionTypos.js';
 
 export const restaurantGuides={
  tims:{name:'Tim Hortons',aliases:['tim hortons','tim horton','timhortons','timmies','tims'],guide:'https://cdn.sanity.io/files/czqk28jt/prod_th_ca/147e592c99c865b50aca61832fa8ce3975cb0da5.pdf',edition:'July 2026'},
@@ -99,7 +100,16 @@ export function restaurantLookup(input){
  const qty=options.at(-1)?.qty||1;
  const words=line.split(' ').filter(w=>w.length>1&&w!=='sub');
  const suggestions=(!line||!words.length||unsafeMatch.test(line))?[]:menu.filter(row=>aliasSet(row).some(a=>words.every(w=>a.split(' ').includes(w)))).slice(0,6).map(row=>serving(row,chain,qty));
- return {guide:info,match:null,suggestions};
+ if(suggestions.length)return {guide:info,match:null,suggestions};
+ // Preserve the restaurant and exact modifier; do not guess a size, sides, or recipe.
+ const add=chain==='tims'?/^(.+) (?:with|avec) (.+)$/.exec(line):null;
+ const extra=add&&extraWords[add[2]]?menu.find(row=>row[0]===extraWords[add[2]]):null;
+ const base=extra?add[1]:line;
+ if(!base||unsafeMatch.test(base))return {guide:info,match:null,suggestions:[]};
+ const ranked=menu.filter(row=>!extra||/ Bagel$/.test(row[0])).map(row=>({
+  row,score:Math.min(...aliasSet(row).map(alias=>typoScore(base,alias)))
+ })).filter(x=>Number.isFinite(x.score)).sort((a,b)=>a.score-b.score);
+ return {guide:info,match:null,typo:ranked.length>0,suggestions:ranked.filter(x=>x.score===ranked[0]?.score).slice(0,4).map(({row})=>serving(row,chain,qty,extra))};
 }
 
 export function parseRestaurantFacts(input,name){
