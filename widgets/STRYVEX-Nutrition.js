@@ -19,8 +19,14 @@ function read(raw) {
 }
 let old = null;
 try { if (fm.fileExists(path)) old = read(fm.readString(path)); } catch {}
-const inApp = config.runsInApp && !config.runsInWidget;
-let raw = args.queryParameters?.sv;
+const prefix = 'STRYVEX-NUTRITION:';
+const fromShare = value => {
+  if (Array.isArray(value) && value.length === 1) value = value[0];
+  return typeof value === 'string' && value.startsWith(prefix) ? value.slice(prefix.length) : null;
+};
+const shortcut = !config.runsInWidget && (args.shortcutParameter != null || config.runsWithSiri);
+const inApp = config.runsInApp && !config.runsInWidget && !shortcut;
+let raw = shortcut ? fromShare(args.shortcutParameter) : args.queryParameters?.sv;
 let attempted = typeof raw === 'string';
 if (inApp && !attempted) {
   const menu = new Alert();
@@ -33,10 +39,7 @@ if (inApp && !attempted) {
   if (choice === -1) { Script.complete(); return; }
   if (choice === 0) {
     attempted = true;
-    const prefix = 'STRYVEX-NUTRITION:';
-    let copied;
-    try { copied = Pasteboard.pasteString(); } catch {}
-    if (typeof copied === 'string' && copied.startsWith(prefix)) raw = copied.slice(prefix.length);
+    try { raw = fromShare(Pasteboard.pasteString()); } catch {}
   }
 }
 const incoming = read(raw);
@@ -45,6 +48,11 @@ if (incoming && incoming[1] === day(now) && (!old || incoming[2] >= old[2])) {
   fm.writeString(path, JSON.stringify(incoming));
   old = incoming;
   didUpdate = true;
+}
+if (shortcut) {
+  Script.setShortcutOutput(didUpdate ? 'Nutrition totals saved. iOS will refresh the widget.' : 'No update saved. Run this from Share to widget on today’s STRYVEX Nutrition tab.');
+  Script.complete();
+  return;
 }
 const snapshot = old && old[1] === day(now) ? old : null;
 

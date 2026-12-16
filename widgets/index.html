@@ -30,7 +30,17 @@
 <p>Copy the new script above and replace the code inside your existing <strong>STRYVEX Nutrition</strong> script. Keep its name and your existing Home Screen widget.</p>
 </section>
 <section>
-<h2>After logging a meal</h2>
+<h2>Optional: Update from the Share Sheet</h2>
+<ol>
+<li>Use the script above. If you already have the widget, replace the code in the existing script once.</li>
+<li>In <strong>Shortcuts</strong>, create a shortcut named <strong>Update STRYVEX Widget</strong>. In its details, turn on <strong>Show in Share Sheet</strong>. Set the input at the top of the shortcut to <strong>Text</strong>.</li>
+<li>Add Scriptable’s <strong>Run Script</strong> action. Choose <strong>STRYVEX Nutrition</strong>. In <strong>Parameter</strong> (expand the action if needed), select <strong>Shortcut Input</strong>. Leave <strong>Open When Run</strong> off if shown. Optionally add <strong>Show Result</strong> to see whether the update was saved.</li>
+<li>In STRYVEX, tap <strong>Nutrition → Today → Share to widget</strong>, then choose <strong>Update STRYVEX Widget</strong>. Pick that shortcut, not a contact or messaging app.</li>
+</ol>
+<p class="note">No copy or switching apps. iOS still decides when the Home Screen redraws.</p>
+</section>
+<section>
+<h2>Copy and paste (backup)</h2>
 <ol>
 <li>In your usual STRYVEX app, tap <strong>Nutrition → Today → Copy widget totals</strong>.</li>
 <li>Open Scriptable and run <strong>STRYVEX Nutrition</strong>. If it opens the code editor, tap ▶.</li>
