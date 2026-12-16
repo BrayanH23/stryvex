@@ -1,4 +1,4 @@
-const VERSION = '1.13.0';
+const VERSION = '1.13.1';
 
 const CACHE_PREFIX = 'forge-app-';
 
@@ -31,6 +31,8 @@ const APP_FILES = [
   './src/nutrition.js',
   './src/nutritionModel.js',
   './src/nutritionWidget.js',
+  './widgets/index.html',
+  './widgets/STRYVEX-Nutrition.js',
   './src/nutritionSearch.js',
   './src/commonFoods.js',
   './src/nutritionTypos.js',
@@ -117,6 +119,17 @@ self.addEventListener('fetch', event => {
   }
 
   if (!url.href.startsWith(ROOT)) {
+    return;
+  }
+
+  // Widget setup is a separate page, not a route of the app shell.
+  const widgetRoot = new URL('./widgets/', ROOT);
+  if (request.mode === 'navigate' && url.pathname.startsWith(widgetRoot.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const asset = url.pathname === widgetRoot.pathname ? new URL('index.html', widgetRoot) : url;
+      return (await cache.match(asset.href, {ignoreSearch:true})) || fetch(request);
+    })());
     return;
   }
 

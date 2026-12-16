@@ -58,8 +58,10 @@ if (!snapshot) {
   widget.addSpacer(3);
   text(widget, fmt(carbs)+' g carbs   ·   '+fmt(fat)+' g fat', 10, muted);
   widget.addSpacer();
-  const at = new Date(stamp).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
-  text(widget, 'Updated '+at, 9, muted);
+  const update = new Date(stamp);
+  const on = update.toLocaleDateString([], {month:'short', day:'numeric'});
+  const at = update.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  text(widget, on+' · '+at, 9, muted);
 }
 // iOS decides when the widget can redraw. Also ask for a refresh near midnight.
 const midnight = new Date(now);
