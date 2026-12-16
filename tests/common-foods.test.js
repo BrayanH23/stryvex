@@ -29,3 +29,23 @@ test('generic estimates only match supported foods, and grams are separable from
  assert.deepEqual(splitFoodPortion('150g liberté yogurt 2%'),{query:'liberte yogurt 2%',amount:150,unit:'grams'});
  assert.deepEqual(splitFoodPortion('2% milk'),{query:'2% milk',amount:null,unit:null});
 });
+
+test('olive oil searches scale by teaspoon, tablespoon, fraction, and weight',()=>{
+ assert.deepEqual(macros('1 tsp olive oil'),{kcal:39.78,protein:0,fat:4.5,carbs:0});
+ assert.equal(commonFood('1 tsp. of extra-virgin olive oil').grams,4.5);
+ assert.equal(commonFood('olive oil 2 teaspoons').grams,9);
+ assert.equal(commonFood('½ tablespoon olive oil').grams,6.75);
+ assert.equal(commonFood('1 tbsp olive oil').grams,13.5);
+ assert.equal(commonFood('4.5g olive oil').grams,4.5);
+ assert.equal(commonFood('1 tsp blueberries'),null);
+ assert.equal(commonFood('1 tsp garlic olive oil'),null);
+ assert.equal(commonFood('-1 tsp olive oil'),null);
+ assert.equal(commonFood('1/0 tsp olive oil'),null);
+});
+
+test('four medium eggs use four edible 44 g portions, not one or four large eggs',()=>{
+ assert.equal(commonFood('4 medium eggs').grams,176);
+ assert.equal(commonFood('4 œufs moyens').grams,176);
+ assert.deepEqual(Object.values(macros('4 medium eggs')).map(x=>Number(x.toFixed(1))),[251.7,22.1,16.7,1.3]);
+ assert.equal(commonFood('4 eggs').grams,200);
+});

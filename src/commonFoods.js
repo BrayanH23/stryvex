@@ -11,6 +11,7 @@ const catalog=[
  cookedRice('Cooked basmati rice (estimate)',['cooked basmati rice','basmati rice cooked','plain cooked basmati rice','riz basmati cuit','basmati cuit']),
  cookedRice('Cooked white rice',['cooked white rice','white rice cooked','plain cooked white rice','cooked long grain white rice','riz blanc cuit','riz blanc a grains longs cuit']),
  basic('Whole egg (plain)',['egg','eggs','whole egg','whole eggs','raw egg','raw eggs','chicken egg','chicken eggs','oeuf','oeufs','oeuf entier','oeufs entiers'],171287,143,12.56,9.51,0.72,{sizes:{small:38,medium:44,large:50,'extra large':56,jumbo:63},defaultSize:'large',note:'Whole egg without the shell, using the raw reference. Log any cooking oil separately.'}),
+ basic('Olive oil',['olive oil','extra virgin olive oil','virgin olive oil','evoo','huile d olive','huile d olive extra vierge','huile d olive vierge'],171413,884,0,100,0,{tsp:4.5,tbsp:13.5,note:'One teaspoon is approximately 4.5 g; one tablespoon is approximately 13.5 g.'}),
  basic('Hard-boiled egg',['hard boiled egg','hard boiled eggs','boiled egg','boiled eggs','oeuf dur','oeufs durs'],173424,155,12.58,10.61,1.12,{sizes:{large:50},defaultSize:'large'}),
  basic('Egg white',['egg white','egg whites','raw egg white','raw egg whites','blanc d oeuf','blancs d oeufs'],172183,52,10.9,0.17,0.73,{sizes:{large:33},defaultSize:'large',cup:243}),
  milk('2% milk',['2% milk','milk 2%','2 percent milk','2 per cent milk','lait 2%','lait a 2%','2% lait'],129,9,5,12),
@@ -24,7 +25,7 @@ const catalog=[
 const SIZE={small:'small',petit:'small',petite:'small',petits:'small',petites:'small',medium:'medium',moyen:'medium',moyenne:'medium',moyens:'medium',moyennes:'medium',large:'large',gros:'large',grosse:'large',grosses:'large',grand:'large',grande:'large','extra large':'extra large','extra small':'extra small',jumbo:'jumbo'};
 const sizePattern=new RegExp(`(?:^| )(extra large|extra small|${Object.keys(SIZE).filter(k=>!k.startsWith('extra ')).join('|')})(?= |$)`,'g');
 const AMOUNT='(?:\\d+ +\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?|[.,]\\d+|a|an|une|un|one)';
-const UNIT='(?:g|grams?|grammes?|ml|millilitres?|milliliters?|cups?|tasses?)';
+const UNIT='(?:g|grams?|grammes?|ml|millilitres?|milliliters?|cups?|tasses?|tsps?\\.?|teaspoons?|tbsps?\\.?|tablespoons?)';
 const withUnit=new RegExp(`^(${AMOUNT}) *(${UNIT}) +(?:(?:of|de) +)?(.+)$`);
 const trailingUnit=new RegExp(`^(.+?) +(${AMOUNT}) *(${UNIT})$`);
 const withCount=new RegExp(`^(${AMOUNT}) +(.+)$`);
@@ -42,6 +43,8 @@ function number(s){
 function unit(value){
  if(/^(g|gram)/.test(value))return 'grams';
  if(/^(ml|milli)/.test(value))return 'ml';
+ if(/^(tsp|teaspoon)/.test(value))return 'tsp';
+ if(/^(tbsp|tablespoon)/.test(value))return 'tbsp';
  return 'cup';
 }
 export function splitFoodPortion(input){
@@ -52,6 +55,7 @@ export function splitFoodPortion(input){
 }
 export const validPortion=amount=>Number.isFinite(amount)&&amount>=0.1&&amount<=3000;
 function readPortion(input){
+ if(/(?:^|\s)[−-]\s*(?:\d|[.,]\d|[½¼¾⅓⅔⅛])/.test(String(input??'')))return null;
  const parsed=splitFoodPortion(input);
  let {query,amount,unit}=parsed, size=null;
  if(!unit){

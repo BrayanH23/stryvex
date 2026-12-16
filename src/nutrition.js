@@ -114,7 +114,7 @@ export function mountNutrition(root){
   ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
   <section class="card nt-card nt-add" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
    <form class="nt-lookup" data-nt-form="food-search"><label class="sr-only" for="nt-food-query">Food name</label><input id="nt-food-query" name="food-query" type="search" enterkeyhint="search" maxlength="100" placeholder="Food or restaurant" autocomplete="off" required><button class="secondary-button">Search</button></form>
-   <p class="muted nt-note">Try “1 clementine” or “protein bagel with butter from Tim Hortons.”</p>
+   <p class="muted nt-note">Try “1 tsp olive oil,” “4 medium eggs,” or “protein bagel with butter from Tim Hortons.”</p>
    <p class="nt-message" data-nt-search-status role="status"></p>
    <div class="nt-matches" data-nt-estimate-results aria-label="Spelling suggestions" hidden></div>
    <div class="nt-matches" data-nt-results aria-label="Food search results" hidden></div>
