@@ -19,7 +19,26 @@ function read(raw) {
 }
 let old = null;
 try { if (fm.fileExists(path)) old = read(fm.readString(path)); } catch {}
-const raw = args.queryParameters?.sv;
+const inApp = config.runsInApp && !config.runsInWidget;
+let raw = args.queryParameters?.sv;
+let attempted = typeof raw === 'string';
+if (inApp && !attempted) {
+  const menu = new Alert();
+  menu.title = 'STRYVEX Nutrition';
+  menu.message = 'Copy widget totals in STRYVEX first, then paste them here.';
+  menu.addAction('Paste today’s totals');
+  menu.addAction('View last update');
+  menu.addCancelAction('Cancel');
+  const choice = await menu.presentAlert();
+  if (choice === -1) { Script.complete(); return; }
+  if (choice === 0) {
+    attempted = true;
+    const prefix = 'STRYVEX-NUTRITION:';
+    let copied;
+    try { copied = Pasteboard.pasteString(); } catch {}
+    if (typeof copied === 'string' && copied.startsWith(prefix)) raw = copied.slice(prefix.length);
+  }
+}
 const incoming = read(raw);
 let didUpdate = false;
 if (incoming && incoming[1] === day(now) && (!old || incoming[2] >= old[2])) {
@@ -47,7 +66,7 @@ widget.addSpacer();
 if (!snapshot) {
   text(widget, 'Ready to sync', 20, white, true);
   widget.addSpacer(4);
-  text(widget, 'Nutrition → Update widget', 10, muted);
+  text(widget, 'Nutrition → Copy widget totals', 10, muted);
 } else {
   const [, , stamp, [kcal,protein,fat,carbs], target] = snapshot;
   text(widget, fmt(kcal)+' kcal', 25, white, true);
@@ -68,11 +87,11 @@ const midnight = new Date(now);
 midnight.setHours(24,0,0,0);
 widget.refreshAfterDate = new Date(Math.min(midnight.getTime(), now.getTime()+15*60000));
 Script.setWidget(widget);
-if (config.runsInApp) {
-  if (raw && !didUpdate) {
+if (inApp) {
+  if (attempted && !didUpdate) {
     const alert = new Alert();
     alert.title = 'Could not update';
-    alert.message = 'Open today’s Nutrition tab in STRYVEX and try Update widget again.';
+    alert.message = 'Copy today’s totals again in STRYVEX, then allow Paste if iOS asks.';
     alert.addAction('OK');
     await alert.presentAlert();
   } else {

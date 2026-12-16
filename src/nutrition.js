@@ -1,4 +1,4 @@
-import { nutritionWidgetUrl } from './nutritionWidget.js';
+import { nutritionWidgetCopyText } from './nutritionWidget.js';
 import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
 import { barcode, barcodePortionGrams, entry, entryAmount, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
 import { foodSearchUrl, searchMatches } from './nutritionSearch.js';
@@ -110,7 +110,7 @@ export function mountNutrition(root){
   <div class="nt-days" role="group" aria-label="Quick date selection">${[['today','Today',today],['tomorrow','Tomorrow',tomorrow]].map(([key,label,date])=>`<button type="button" class="secondary-button" data-nt="${key}" aria-pressed="${selectedDay===date}">${label}</button>`).join('')}</div>
   ${planned?'<p class="muted nt-note">These foods count toward the selected date only. You can edit them later.</p>':''}
   <div class="nt-stats">${summaryStats(sum,target)}</div>
-  ${selectedDay===today&&/(iPhone|iPad|iPod)/i.test(navigator.userAgent)?`<div class="nt-widget" role="group" aria-label="iPhone Home Screen widget"><div class="nt-widget-actions"><button type="button" class="secondary-button" data-nt="widget-sync">Update widget</button><a class="quiet-button" href="./widgets/" target="_blank" rel="noopener">Set up widget</a></div><p class="nt-message" data-nt-widget-status role="status"></p></div>`:''}</section>
+  ${selectedDay===today&&/(iPhone|iPad|iPod)/i.test(navigator.userAgent)?`<div class="nt-widget" role="group" aria-label="iPhone Home Screen widget"><div class="nt-widget-actions"><button type="button" class="secondary-button" data-nt="widget-sync">Copy widget totals</button><a class="quiet-button" href="./widgets/" target="_blank" rel="noopener">Set up widget</a></div><p class="nt-message" data-nt-widget-status role="status"></p></div>`:''}</section>
   ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
   <section class="card nt-card nt-add" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
    <form class="nt-lookup" data-nt-form="food-search"><label class="sr-only" for="nt-food-query">Food name</label><input id="nt-food-query" name="food-query" type="search" enterkeyhint="search" maxlength="100" placeholder="Food or restaurant" autocomplete="off" required><button class="secondary-button">Search</button></form>
@@ -382,8 +382,12 @@ export function mountNutrition(root){
     const widgetStatus=root.querySelector('[data-nt-widget-status]');
     if(saving){widgetStatus.textContent='Wait for your changes to finish saving, then try again.';return;}
     if(selectedDay!==localDate()){selectDay(localDate(),'[data-nt="today"]');return;}
-    widgetStatus.textContent='Opening Scriptable. If it doesn’t open, check the setup steps.';
-    window.location.href=nutritionWidgetUrl(records);
+    try{
+     await navigator.clipboard.writeText(nutritionWidgetCopyText(records));
+     widgetStatus.textContent='Copied. In Scriptable, run STRYVEX Nutrition and tap Paste today’s totals.';
+    }catch{
+     widgetStatus.textContent='Couldn’t copy totals. Reopen STRYVEX and try again.';
+    }
     return;
    }
    if(kind==='apply'&&pendingPlan&&!saving){saving=true;try{await saveSetting(GOAL_KEY,pendingPlan);pendingPlan=null;await refresh('Maintenance targets saved.');}finally{saving=false;}}
