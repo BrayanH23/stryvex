@@ -1,8 +1,9 @@
 import { nutritionWidgetCopyText } from './nutritionWidget.js';
 import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
 import { barcode, barcodePortionGrams, entry, entryAmount, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
-import { foodSearchUrl, searchMatches } from './nutritionSearch.js';
-import { commonFood, commonFoodSuggestions, splitFoodPortion, validPortion } from './commonFoods.js';
+import { foodSearchUrl, searchMatches, packagedSearchPortion } from './nutritionSearch.js';
+import { commonFood, commonFoodSuggestions, validPortion } from './commonFoods.js';
+import { genericFoodSearch, searchQuantity } from './genericFoodSearch.js';
 import { parseRestaurantFacts, restaurantLookup } from './restaurantNutrition.js';
 
 let lastToday=localDate(), selectedDay=lastToday, pendingPlan=null;
@@ -53,7 +54,7 @@ export function mountNutrition(root){
  if(selectedDay===lastToday)selectedDay=mountedToday;
  lastToday=mountedToday;
  let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null, barcodeDraft=null;
- let matches=[], restaurantMatches=[], estimateMatches=[], searchGrams=null, manualDrafts={};
+ let matches=[], restaurantMatches=[], estimateMatches=[], searchPortion=null, manualDrafts={};
  const nameCache=new Map();
  const shell=(html)=>{root.innerHTML=html;};
  const status=(message)=>{const target=root.querySelector('[data-nt-status]');if(target)target.textContent=message;};
@@ -64,7 +65,11 @@ export function mountNutrition(root){
   matches=items;
   const target=root.querySelector('[data-nt-results]');if(!target)return;
   target.hidden=!items.length;
-  target.innerHTML=items.map(({item,name,brand,canada},i)=>`<button type="button" class="nt-match secondary-button" data-nt="pick-food" data-match="${i}"><strong>${esc(name)}</strong><small>${esc([brand,canada?'Canada':''].filter(Boolean).join(' · '))}</small><small>Per 100 g: ${sumLine(item)}</small></button>`).join('');
+  target.innerHTML=items.map((result,i)=>{
+   const {item,name,brand,canada}=result;
+   const grams=packagedSearchPortion(result,searchPortion)?.grams;
+   return `<button type="button" class="nt-match secondary-button" data-nt="pick-food" data-match="${i}"><strong>${esc(name)}</strong><small>${esc([brand,canada?'Canada':''].filter(Boolean).join(' · '))}</small><small>${grams?`Your portion: ${sumLine(portion(item,grams))}`:`Per 100 g: ${sumLine(item)}`}</small></button>`;
+  }).join('');
  };
  const showRestaurants=(items=[],guide=null)=>{
   restaurantMatches=items;
@@ -72,11 +77,12 @@ export function mountNutrition(root){
   target.hidden=!items.length&&!guide;
   target.innerHTML=items.map(({item},i)=>`<button type="button" class="nt-match secondary-button" data-nt="pick-restaurant" data-match="${i}"><strong>${esc(item.name)}</strong><small>Per serving: ${sumLine(item)}</small></button>`).join('')+(guide?`<p class="muted nt-note"><a href="${esc(guide.guide)}" target="_blank" rel="noopener noreferrer">Open ${esc(guide.name)}’s Canadian nutrition guide</a></p>`:'');
  };
- const showEstimates=(items=[])=>{
+ const showEstimates=(items=[],packagedQuery='')=>{
   estimateMatches=items;
   const target=root.querySelector('[data-nt-estimate-results]');if(!target)return;
   target.hidden=!items.length;
-  target.innerHTML=items.map(({item,grams},i)=>`<button type="button" class="nt-match secondary-button" data-nt="pick-estimate" data-match="${i}"><strong>${esc(item.name)}</strong><small>${grams?`Est. portion: ${grams} g · ${sumLine(portion(item,grams))}`:'Enter your portion to estimate nutrition'}</small></button>`).join('');
+  target.innerHTML=items.map(({item,grams,portionLabel,approximate},i)=>`<button type="button" class="nt-match secondary-button" data-nt="pick-estimate" data-match="${i}"><strong>${esc(item.name)}</strong><small>${grams?`${portionLabel?portionLabel+' · ':''}${approximate?'~':''}${grams} g · ${sumLine(portion(item,grams))}`:`No portion weight · Per 100 g: ${sumLine(item)}`}</small></button>`).join('')+
+   (packagedQuery?`<button type="button" class="quiet-button" data-nt="search-packaged" data-query="${esc(packagedQuery)}">Search packaged foods instead</button>`:'');
  };
  const stopLookup=()=>{requestVersion++;controller?.abort();controller=null;showMatches([]);showRestaurants();showEstimates();searchStatus('');};
  const keyboardClose=(e)=>{if(e.key==='Escape'&&!root.querySelector('[data-nt-camera]')?.hidden)closeCamera();};
@@ -114,7 +120,7 @@ export function mountNutrition(root){
   ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
   <section class="card nt-card nt-add" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
    <form class="nt-lookup" data-nt-form="food-search"><label class="sr-only" for="nt-food-query">Food name</label><input id="nt-food-query" name="food-query" type="search" enterkeyhint="search" maxlength="100" placeholder="Food or restaurant" autocomplete="off" required><button class="secondary-button">Search</button></form>
-   <p class="muted nt-note">Try “1 tsp olive oil,” “4 medium eggs,” or “protein bagel with butter from Tim Hortons.”</p>
+   <p class="muted nt-note">Try “2 slices whole wheat bread,” “½ cup cooked chickpeas,” or “1 tbsp peanut butter.”</p>
    <p class="nt-message" data-nt-search-status role="status"></p>
    <div class="nt-matches" data-nt-estimate-results aria-label="Spelling suggestions" hidden></div>
    <div class="nt-matches" data-nt-results aria-label="Food search results" hidden></div>
@@ -200,10 +206,10 @@ export function mountNutrition(root){
   }
   catch{out.textContent='Enter your portion to see its totals.';}
  }
- async function lookupFood(input){
+ async function lookupFood(input,packagedOnly=false){
   if(saving)return;
   closeCamera();stopLookup();const ticket=requestVersion;
-  const restaurant=restaurantLookup(input);
+  const restaurant=packagedOnly?null:restaurantLookup(input);
   if(restaurant){
    if(restaurant.match){status('');editor(restaurant.match.item,null,null,restaurant.match);return;}
    showRestaurants(restaurant.suggestions,restaurant.guide);
@@ -215,16 +221,27 @@ export function mountNutrition(root){
    }
    return;
   }
-  const estimate=commonFood(input);
-  if(estimate){status('');editor(estimate.item,null,null,estimate);return;}
-  const corrections=commonFoodSuggestions(input);
-  if(corrections.length){showEstimates(corrections);searchStatus('Did you mean this? Check the food before logging.');return;}
-  const parsed=splitFoodPortion(input);
-  if(/\b(?:cooked|cuit|cuite)\b/.test(parsed.query)&&/\b(?:rice|riz)\b/.test(parsed.query)){
-   searchStatus('No cooked match. Use the prepared nutrition values, not the dry rice label.');
-   return;
+  const parsed=searchQuantity(input);
+  if(!parsed){searchStatus('Enter a food with a valid positive amount.');return;}
+  if(!packagedOnly){
+   const estimate=commonFood(input);
+   if(estimate){status('');editor(estimate.item,null,null,estimate);return;}
+   let generic;
+   try{generic=await genericFoodSearch(input,{fuzzy:false});}catch{/* Packaged search still works without the catalogue. */}
+   if(dead||ticket!==requestVersion)return;
+   if(generic?.items.length){
+    showEstimates(generic.items,input);searchStatus('Choose the closest match. Results use average nutrition values.');return;
+   }
+   const corrections=commonFoodSuggestions(input);
+   if(corrections.length){showEstimates(corrections,input);searchStatus('Did you mean this? Check the food before logging.');return;}
+   try{generic=await genericFoodSearch(input);}catch{/* Keep the existing online fallback. */}
+   if(dead||ticket!==requestVersion)return;
+   if(generic?.typo){showEstimates(generic.items,input);searchStatus('Did you mean one of these? Check the food before logging.');return;}
+   if(/\b(?:cooked|cuit|cuite)\b/.test(parsed.query)&&/\b(?:rice|riz)\b/.test(parsed.query)){
+    searchStatus('No cooked match. Use the prepared nutrition values, not the dry rice label.');return;
+   }
   }
-  searchGrams=parsed.unit==='grams'&&validPortion(parsed.amount)?Math.round(parsed.amount*100)/100:null;
+  searchPortion=parsed;
   let url;
   try{url=foodSearchUrl(parsed.query);}catch(e){searchStatus(e.message);return;}
   const cached=nameCache.get(url.href);
@@ -414,10 +431,22 @@ export function mountNutrition(root){
     const result=restaurantMatches[Number(b.dataset.match)];if(!result)return;
     stopLookup();closeCamera();status('');editor(result.item,null,null,result);
    }
+   if(kind==='search-packaged'&&!saving){await lookupFood(b.dataset.query,true);return;}
    if(kind==='pick-food'&&!saving){
     const result=matches[Number(b.dataset.match)];if(!result)return;
-    stopLookup();closeCamera();searchStatus('');status('Check the label, then enter your portion in grams.');
-    editor(result.item,null,searchGrams===null?null:{grams:searchGrams});root.querySelector('[name="grams"]')?.focus();
+    const p=searchPortion, picked=packagedSearchPortion(result,p);
+    stopLookup();closeCamera();
+    if(picked){
+     status('Check that this matches your package.');
+     if(picked.servings!==undefined)editor(result.item,null,{barcodeServings:picked.servings},null,false,'serving');
+     else editor(result.item,null,{grams:picked.grams},null,false,'grams');
+    }else if(p?.amount!==null&&p?.amount!==undefined){
+     status('This product doesn’t have a verified weight for that measure. Use grams or the package serving size.');
+     editor(result.item,null,null,null,false,'grams');
+    }else{
+     status('Check the package and choose your portion.');
+     editor(result.item);
+    }
    }
    if(kind==='camera'){searchStatus('');camera();}
    if(kind==='closecamera'){closeCamera();status('Camera closed.');}

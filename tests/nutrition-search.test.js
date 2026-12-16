@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {foodSearchUrl,searchMatches} from '../src/nutritionSearch.js';
+import {foodSearchUrl,searchMatches,packagedSearchPortion} from '../src/nutritionSearch.js';
 import {portion} from '../src/nutritionModel.js';
 
 const sample={
@@ -36,4 +36,18 @@ test('search rejects missing macros, volume-based, obsolete and invalid items wi
  assert.equal(matches.length,1);
  assert.equal(matches[0].item.fat,0);
  assert.throws(()=>searchMatches({error:'unavailable'},'yogurt'));
+});
+
+test('branded portions use only the stated serving or an explicitly equivalent unit',()=>{
+ const [result]=searchMatches({hits:[{...sample,product_name:'Example snack',serving_size:'2 bars (42 g)'}]},'example snack');
+ assert.deepEqual(result.servingMeasure,{unit:'bar',amount:2});
+ assert.deepEqual(packagedSearchPortion(result,{unit:'bar',amount:3}),{grams:63,servings:1.5});
+ assert.deepEqual(packagedSearchPortion(result,{unit:'serving',amount:1/3}),{grams:14});
+ assert.deepEqual(packagedSearchPortion(result,{unit:'grams',amount:37.125}),{grams:37.13});
+ assert.equal(packagedSearchPortion(result,{unit:'cup',amount:1}),null);
+ assert.equal(packagedSearchPortion(result,{unit:'count',amount:1}),null);
+ assert.equal(packagedSearchPortion(result,{unit:'serving',amount:999}),null);
+ const [unknown]=searchMatches({hits:[{...sample,serving_size:'42 g'}]},'example snack');
+ assert.equal(packagedSearchPortion(unknown,{unit:'bar',amount:1}),null);
+ assert.deepEqual(packagedSearchPortion(unknown,{unit:'serving',amount:2}),{grams:84,servings:2});
 });

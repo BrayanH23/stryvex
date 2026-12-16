@@ -1,4 +1,4 @@
-const VERSION = '1.13.5';
+const VERSION = '1.14.0';
 
 const CACHE_PREFIX = 'forge-app-';
 
@@ -35,6 +35,8 @@ const APP_FILES = [
   './widgets/STRYVEX-Nutrition.js',
   './src/nutritionSearch.js',
   './src/commonFoods.js',
+  './src/genericFoodSearch.js',
+  './src/cnfData.js',
   './src/nutritionTypos.js',
   './src/restaurantNutrition.js',
   './src/restaurantMenus.js',

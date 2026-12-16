@@ -25,14 +25,18 @@ const catalog=[
 const SIZE={small:'small',petit:'small',petite:'small',petits:'small',petites:'small',medium:'medium',moyen:'medium',moyenne:'medium',moyens:'medium',moyennes:'medium',large:'large',gros:'large',grosse:'large',grosses:'large',grand:'large',grande:'large','extra large':'extra large','extra small':'extra small',jumbo:'jumbo'};
 const sizePattern=new RegExp(`(?:^| )(extra large|extra small|${Object.keys(SIZE).filter(k=>!k.startsWith('extra ')).join('|')})(?= |$)`,'g');
 const AMOUNT='(?:\\d+ +\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?|[.,]\\d+|a|an|une|un|one)';
-const UNIT='(?:g|grams?|grammes?|ml|millilitres?|milliliters?|cups?|tasses?|tsps?\\.?|teaspoons?|tbsps?\\.?|tablespoons?)';
-const withUnit=new RegExp(`^(${AMOUNT}) *(${UNIT}) +(?:(?:of|de) +)?(.+)$`);
+const extraUnits='|kg|kilograms?|mg|milligrams?|oz|ounces?|lb|lbs|pounds?|l|liters?|litres?|slices?|tranches?|cloves?|gousses?|pieces?|morceaux|scoops?|mesurettes?|servings?|portions?|cans?|bottles?|bars?|sticks?|fillets?|filets?|leaves|leaf|feuilles?|stalks?|sprigs?|handfuls?|poignees?';
+const UNIT='(?:g|grams?|grammes?|ml|millilitres?|milliliters?|cups?|tasses?|tsps?\\.?|teaspoons?|tbsps?\\.?|tablespoons?'+extraUnits+')';
+const withUnit=new RegExp(`^(${AMOUNT}) *(${UNIT}) +(?:(?:of|de|du|des|d) +)?(.+)$`);
 const trailingUnit=new RegExp(`^(.+?) +(${AMOUNT}) *(${UNIT})$`);
 const withCount=new RegExp(`^(${AMOUNT}) +(.+)$`);
 function clean(input){
  return String(input??'').slice(0,100).toLowerCase().replace(/œ/g,'oe')
   .replace(/[½¼¾⅓⅔⅛]/g,c=>' '+({'½':'1/2','¼':'1/4','¾':'3/4','⅓':'1/3','⅔':'2/3','⅛':'1/8'})[c])
-  .normalize('NFKD').replace(/\p{M}/gu,'').replace(/[’'\-]/g,' ').replace(/\s+/g,' ').replace(/(\d) +%/g,'$1%').trim();
+  .normalize('NFKD').replace(/\p{M}/gu,'')
+  .replace(/\b(?:c\.?|cuillerees?|cuilleres?)\s+a\s+the\b/g,'tsp')
+  .replace(/\b(?:c\.?|cuillerees?|cuilleres?)\s+a\s+soupe\b/g,'tbsp')
+  .replace(/[’'\-]/g,' ').replace(/\s+/g,' ').replace(/(\d) +%/g,'$1%').trim();
 }
 function number(s){
  if(/^(?:a|an|un|une|one)$/.test(s))return 1;
@@ -40,22 +44,45 @@ function number(s){
  const read=x=>{const [a,b]=x.split('/');return b!==undefined?Number(a)/Number(b):Number(a.replace(',','.'));};
  return pieces.reduce((n,p)=>n+read(p),0);
 }
-function unit(value){
- if(/^(g|gram)/.test(value))return 'grams';
- if(/^(ml|milli)/.test(value))return 'ml';
- if(/^(tsp|teaspoon)/.test(value))return 'tsp';
- if(/^(tbsp|tablespoon)/.test(value))return 'tbsp';
- return 'cup';
+function measure(value){
+ if(/^(g|gram)/.test(value)&&!value.startsWith('gousse'))return ['grams',1];
+ if(/^(ml|millilit)/.test(value))return ['ml',1];
+ if(/^(kg|kilogram)/.test(value))return ['grams',1000];
+ if(/^(mg|milligram)/.test(value))return ['grams',0.001];
+ if(/^(oz|ounce)/.test(value))return ['grams',28.349523125];
+ if(/^(lb|pound)/.test(value))return ['grams',453.59237];
+ if(/^(?:l|liters?|litres?)$/.test(value))return ['ml',1000];
+ if(/^(tsp|teaspoon)/.test(value))return ['tsp',1];
+ if(/^(tbsp|tablespoon)/.test(value))return ['tbsp',1];
+ if(/^(cup|tasse)/.test(value))return ['cup',1];
+ const aliases={tranche:'slice',tranches:'slice',gousse:'clove',gousses:'clove',morceaux:'piece',
+  mesurette:'scoop',mesurettes:'scoop',portion:'serving',portions:'serving',filet:'fillet',filets:'fillet',
+  feuilles:'leaf',feuille:'leaf',leaves:'leaf',poignee:'handful',poignees:'handful'};
+ return [aliases[value]??value.replace(/s$/,''),1];
 }
+export const invalidSign=input=>/(?:^|\s)[−-]\s*(?:\d|[.,]\d|[½¼¾⅓⅔⅛])/.test(String(input??''));
 export function splitFoodPortion(input){
  const q=clean(input), leading=withUnit.exec(q), trailing=trailingUnit.exec(q);
- if(leading)return {query:leading[3],amount:number(leading[1]),unit:unit(leading[2])};
- if(trailing)return {query:trailing[1],amount:number(trailing[2]),unit:unit(trailing[3])};
+ if(leading||trailing){
+  const [amt,u,query]=leading?leading.slice(1):[trailing[2],trailing[3],trailing[1]];
+  const [unit,multiplier]=measure(u);
+  return {query,amount:number(amt)*multiplier,unit};
+ }
  return {query:q,amount:null,unit:null};
+}
+// Preserve the search terms (including sizes) separately from the quantity.
+export function readFoodQuantity(input){
+ if(invalidSign(input))return null;
+ const p=splitFoodPortion(input);
+ if(!p.unit){
+  const count=withCount.exec(p.query);
+  if(count)return {query:count[2],amount:number(count[1]),unit:'count'};
+ }
+ return p;
 }
 export const validPortion=amount=>Number.isFinite(amount)&&amount>=0.1&&amount<=3000;
 function readPortion(input){
- if(/(?:^|\s)[−-]\s*(?:\d|[.,]\d|[½¼¾⅓⅔⅛])/.test(String(input??'')))return null;
+ if(invalidSign(input))return null;
  const parsed=splitFoodPortion(input);
  let {query,amount,unit}=parsed, size=null;
  if(!unit){
