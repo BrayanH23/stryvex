@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111315">
+<title>STRYVEX Nutrition Widget</title>
+<style>
+:root{color-scheme:dark;font:16px/1.55 system-ui;background:#111315;color:#f5f7f2}body{margin:0;padding:clamp(20px,5vw,48px)}main{max-width:36rem;margin:0 auto}h1{margin:.25rem 0 .75rem;font-size:clamp(2rem,8vw,3.4rem);line-height:1.04;letter-spacing:-.045em}p,li{color:#c6cbbe}li{margin-bottom:.75rem}ol{padding-left:1.5rem}a,.kicker{color:#d6ff3e}.kicker{font-weight:700;letter-spacing:.15em;font-size:.75rem}button{font:inherit;font-weight:700;padding:.7em 1em;border:0;border-radius:.6em;background:#d6ff3e;color:#111315}a:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid #fff;outline-offset:4px}textarea{display:block;width:100%;box-sizing:border-box;min-height:9rem;margin:.9rem 0}textarea[hidden]{display:none}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:1em}section{border-top:1px solid #373b33;margin-top:1.7rem;padding-top:.6rem}.note{font-size:.875rem}
+</style>
+</head>
+<body>
+<main>
+<div class="kicker">STRYVEX / FUEL</div>
+<h1>Nutrition on your Home Screen</h1>
+<p>See today’s calories, protein, carbs and fat without opening STRYVEX.</p>
+<section>
+<h2>One-time setup</h2>
+<ol>
+<li>Install <a href="https://apps.apple.com/ca/app/scriptable/id1405459188">Scriptable</a> on your iPhone.</li>
+<li>Copy the widget script below. In Scriptable, tap <strong>+</strong>, paste it, name it exactly <strong>STRYVEX Nutrition</strong>, and save.</li>
+<li>Touch and hold your Home Screen, add a <strong>small Scriptable widget</strong>, then edit it and choose <strong>STRYVEX Nutrition</strong>.</li>
+</ol>
+<div class="actions"><button id="copy" type="button" disabled>Copy widget script</button><a href="./STRYVEX-Nutrition.js" download="STRYVEX-Nutrition.js">Download script</a></div>
+<textarea id="code" aria-label="Widget script" readonly hidden></textarea>
+<p class="note" id="status" role="status"></p>
+</section>
+<section>
+<h2>After logging a meal</h2>
+<p>In your usual STRYVEX app, go to <strong>Nutrition → Today → Update widget</strong>. Scriptable opens a preview. iOS may take a little longer to redraw the Home Screen widget.</p>
+<p class="note">Only today’s totals and targets are passed locally to Scriptable. Food names and entries aren’t transferred. The card won’t show a previous day’s totals as today’s.</p>
+</section>
+</main>
+<script>
+const copy=document.querySelector('#copy'),code=document.querySelector('#code'),status=document.querySelector('#status');
+fetch('./STRYVEX-Nutrition.js').then(r=>{if(!r.ok)throw Error();return r.text();}).then(s=>{code.value=s;copy.disabled=false;}).catch(()=>{status.textContent='Use the download link to get the script.';});
+copy.addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(code.value);status.textContent='Copied. Paste it into a new script in Scriptable.';}
+ catch{code.hidden=false;code.select();status.textContent='Touch and hold the selected script, then tap Copy.';}
+});
+</script>
+</body>
+</html>

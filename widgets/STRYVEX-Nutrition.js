@@ -1,0 +1,80 @@
+// Variables used by Scriptable.
+// icon-color: green; icon-glyph: bolt;
+const fm = FileManager.local();
+const path = fm.joinPath(fm.documentsDirectory(), 'stryvex-nutrition-widget-v1.json');
+const now = new Date();
+const pad = n => String(n).padStart(2, '0');
+const day = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const validNumbers = x => Array.isArray(x) && x.length === 4 && x.every(n => Number.isSafeInteger(n) && n >= 0);
+function read(raw) {
+  if (typeof raw !== 'string' || raw.length > 512) return null;
+  try {
+    const a = JSON.parse(raw);
+    if (!Array.isArray(a) || a.length !== 5 || a[0] !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(a[1]) ||
+        !Number.isSafeInteger(a[2]) || a[2] < 0 || a[2] > now.getTime()+60000 ||
+        !validNumbers(a[3]) ||
+        (a[4] !== null && (!validNumbers(a[4]) || a[4][0] < 1))) return null;
+    return a;
+  } catch { return null; }
+}
+let old = null;
+try { if (fm.fileExists(path)) old = read(fm.readString(path)); } catch {}
+const raw = args.queryParameters?.sv;
+const incoming = read(raw);
+let didUpdate = false;
+if (incoming && incoming[1] === day(now) && (!old || incoming[2] >= old[2])) {
+  fm.writeString(path, JSON.stringify(incoming));
+  old = incoming;
+  didUpdate = true;
+}
+const snapshot = old && old[1] === day(now) ? old : null;
+
+const widget = new ListWidget();
+widget.backgroundColor = new Color('#111315');
+widget.setPadding(13, 14, 13, 14);
+const lime='#D6FF3E', muted='#B3B9AD', white='#F5F7F2';
+const fmt = n => n.toLocaleString();
+function text(parent, value, size, color=white, bold=false) {
+  const t = parent.addText(value);
+  t.font = bold ? Font.boldSystemFont(size) : Font.mediumSystemFont(size);
+  t.textColor = new Color(color);
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.65;
+  return t;
+}
+text(widget, 'STRYVEX  /  FUEL', 10, lime, true);
+widget.addSpacer();
+if (!snapshot) {
+  text(widget, 'Ready to sync', 20, white, true);
+  widget.addSpacer(4);
+  text(widget, 'Nutrition → Update widget', 10, muted);
+} else {
+  const [, , stamp, [kcal,protein,fat,carbs], target] = snapshot;
+  text(widget, fmt(kcal)+' kcal', 25, white, true);
+  widget.addSpacer(2);
+  text(widget, target ? 'of '+fmt(target[0])+' kcal' : 'Calories logged today', 10, muted);
+  widget.addSpacer(7);
+  text(widget, fmt(protein)+(target&&target[1]>0?' / '+fmt(target[1]):'')+' g protein', 13, lime, true);
+  widget.addSpacer(3);
+  text(widget, fmt(carbs)+' g carbs   ·   '+fmt(fat)+' g fat', 10, muted);
+  widget.addSpacer();
+  const at = new Date(stamp).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  text(widget, 'Updated '+at, 9, muted);
+}
+// iOS decides when the widget can redraw. Also ask for a refresh near midnight.
+const midnight = new Date(now);
+midnight.setHours(24,0,0,0);
+widget.refreshAfterDate = new Date(Math.min(midnight.getTime(), now.getTime()+15*60000));
+Script.setWidget(widget);
+if (config.runsInApp) {
+  if (raw && !didUpdate) {
+    const alert = new Alert();
+    alert.title = 'Could not update';
+    alert.message = 'Open today’s Nutrition tab in STRYVEX and try Update widget again.';
+    alert.addAction('OK');
+    await alert.presentAlert();
+  } else {
+    await widget.presentSmall();
+  }
+}
+Script.complete();

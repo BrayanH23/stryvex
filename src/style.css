@@ -977,3 +977,8 @@ body>#forge-rest-timer{position:fixed;bottom:calc(82px + env(safe-area-inset-bot
 .nt-restaurant-import[open] summary::before { transform:rotate(90deg); }
 .nt-restaurant-import textarea { width:100%; min-width:0; box-sizing:border-box; resize:vertical; padding:10px; color:inherit; font:inherit; font-size:16px; background:#141515; border:1px solid #42453e; border-radius:10px; }
 .nt-restaurant-import form { margin-top:4px; }
+
+.nt-widget{margin-top:1rem;padding-top:.875rem;border-top:1px solid rgba(255,255,255,.12)}
+.nt-widget-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.nt-widget-actions a{text-decoration:none}
+.nt-widget [data-nt-widget-status]:empty{display:none}
