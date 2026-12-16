@@ -12,7 +12,9 @@ const params=records=>new URL(nutritionWidgetUrl(records,now)).searchParams.get(
 test('local app launch carries only the correct rounded totals and targets',()=>{
  const url=new URL(nutritionWidgetUrl(data,now));
  assert.equal(url.protocol,'scriptable:'); assert.equal(url.host,'');
- assert.equal(url.pathname,'/run/STRYVEX%20Nutrition');
+ assert.equal(url.pathname,'/run');
+ assert.equal(url.searchParams.get('scriptName'),'STRYVEX Nutrition');
+ assert.deepEqual([...url.searchParams.keys()],['scriptName','sv']);
  assert.deepEqual(JSON.parse(params(data)),[1,today,+now,[300,30,15,41],[2450,150,70,305]]);
  assert.ok(!url.href.includes('PRIVATE'));
  assert.deepEqual(JSON.parse(params([])).slice(3),[[0,0,0,0],null]);
@@ -46,4 +48,15 @@ test('malformed updates do not replace the previous snapshot',async()=>{
 test('previous-day totals do not get displayed or accepted as today',async()=>{
  const a=await render({stored:params(data),incoming:params(data),date:new Date(2026,11,17,0,5)});
  assert.ok(a.out.includes('Ready to sync'));assert.ok(!a.out.includes('300 kcal'));
+});
+
+
+test('setup can run the exact installed script without sharing nutrition',async()=>{
+ const page=await readFile(new URL('../widgets/index.html',import.meta.url),'utf8');
+ const launch=new URL(page.match(/href="(scriptable:[^"]+)"/)[1]);
+ const update=new URL(nutritionWidgetUrl(data,now));
+ assert.equal(launch.protocol,update.protocol);
+ assert.equal(launch.pathname,update.pathname);
+ assert.equal(launch.searchParams.get('scriptName'),update.searchParams.get('scriptName'));
+ assert.equal(launch.searchParams.has('sv'),false);
 });
