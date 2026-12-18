@@ -327,3 +327,16 @@ export async function getCoachingSettings(from,to){
  ]);
  return [...entries,...weighIns,...(targets?[targets]:[])];
 }
+
+// A repeated meal either lands in the log in full or leaves it untouched.
+export async function addMeal(entries) {
+  const rows=entries.map(value=>({key:'nutrition:entry:'+crypto.randomUUID(),value}));
+  const db=await openDatabase();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('settings','readwrite');
+    tx.oncomplete=()=>resolve(rows);
+    tx.onabort=()=>reject(tx.error||Error('Meal could not be saved.'));
+    const store=tx.objectStore('settings');
+    for(const row of rows)store.add(row);
+  });
+}

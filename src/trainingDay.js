@@ -1,3 +1,4 @@
+import { recoveryCaution } from './recovery.js';
 import { GOAL_KEY, localDate, totals } from './nutritionModel.js';
 
 // Use the same portion and local-day rules as the nutrition log.
@@ -30,8 +31,7 @@ export function fuelMarkup({ logged, total, goals }) {
 // Only offer one-tap targets when there is a complete, comparable prescription.
 // Changes in load, equipment limits and recovery concerns need the full coaching note.
 export function repTargets(exercise, advice, check) {
-  if (check && (check.sleep < 6 || check.quality <= 2 || check.energy <= 2 ||
-      check.stress >= 4 || check.soreness?.length)) return null;
+  if (recoveryCaution(check)) return null;
   if (!['reps', 'maintain'].includes(advice.type) ||
       advice.plan?.length !== exercise.logs.length ||
       !advice.plan.every(n => Number.isInteger(n) && n >= exercise.minReps && n <= exercise.maxReps)) return null;

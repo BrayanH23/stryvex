@@ -1,6 +1,6 @@
 import { nutritionWidgetCopyText } from './nutritionWidget.js';
-import { listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
-import { barcode, barcodePortionGrams, entry, entryAmount, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
+import { addMeal, listNutrition, saveSetting, deleteNutritionEntry } from './db.js';
+import { previousMeals, barcode, barcodePortionGrams, entry, entryAmount, food, fromProduct, goal, GOAL_KEY, LABEL, localDate, localTomorrow, MEALS, NUTRI, planFragment, portion, totals, validDate } from './nutritionModel.js';
 import { foodSearchUrl, searchMatches, packagedSearchPortion } from './nutritionSearch.js';
 import { commonFood, commonFoodSuggestions, validPortion } from './commonFoods.js';
 import { genericFoodSearch, searchQuantity } from './genericFoodSearch.js';
@@ -38,18 +38,26 @@ function groupList(items,planned){
  }).join('');
 }
 function summaryStats(sum,target){
- return ['kcal','protein','carbs','fat'].map(k=>{
-  const energy=k==='kcal', unit=energy?'kcal':'g', actual=rounded(sum[k],k), goalValue=target?.[k];
-  const pct=goalValue>0?Math.min(100,Math.max(0,Math.round(sum[k]*100/goalValue))):0;
-  const remaining=target&&energy?Math.round(goalValue-sum[k]):null;
-  const energyNote=remaining===null?'No calorie target':remaining>0?`${formatEnergy(remaining)} left`:remaining<0?`${formatEnergy(-remaining)} above target`:'At target';
-  return `<div class="nt-stat nt-stat--${k}"><span class="nt-stat-label">${LABEL[k]}</span><strong>${actual} <small>${unit}</small></strong>
-   <div class="nt-track" aria-hidden="true"><i style="width:${pct}%"></i></div>
-   <small class="nt-stat-target">${target?`of ${rounded(goalValue,k)} ${unit}`:energy?'Set a daily goal below':'No target'}</small>
-   ${energy&&target?`<small class="nt-energy-note">${energyNote}</small>`:''}</div>`;
- }).join('');
+ const pct=target?.kcal?Math.min(1,sum.kcal/target.kcal):0;
+ const left=target?Math.round(target.kcal-sum.kcal):0;
+ return `<div class="food-dial">
+   <svg viewBox="0 0 144 144" aria-hidden="true"><circle cx="72" cy="72" r="63"/><circle cx="72" cy="72" r="63" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${1-pct}" transform="rotate(-90 72 72)" /></svg>
+   <div><strong>${rounded(sum.kcal,'kcal')}</strong><small>${target?'of '+rounded(target.kcal,'kcal')+' ':''}kcal</small></div>
+ </div>
+ <div class="food-bars">${['protein','carbs','fat'].map(k=>{
+   const fraction=target?.[k]>0?Math.min(100,sum[k]*100/target[k]):0;
+   return `<div class="food-bar ${k}"><div><strong>${LABEL[k]}</strong><span>${rounded(sum[k],k)}${target?' / '+rounded(target[k],k):''} g</span></div>
+     <div class="fuel-track"><i style="width:${fraction}%"></i></div></div>`;
+ }).join('')}</div>
+ <div class="nt-balance"><b>${target?(left===0?'At target':formatEnergy(Math.abs(left))+(left<0?' above target':' left')):'No targets yet'}</b>
+ <button class="quiet-button" data-nt="targets">${target?'Edit':'Set'} targets</button></div>`;
 }
-export function mountNutrition(root, showToday=false){
+function dayOffset(date,n){
+ const d=new Date(date+'T12:00:00');
+ d.setDate(d.getDate()+n);
+ return localDate(d);
+}
+export function mountNutrition(root, showToday=false, heading=""){
  const mountedToday=localDate();
  if(showToday||selectedDay===lastToday)selectedDay=mountedToday;
  lastToday=mountedToday;
@@ -103,7 +111,7 @@ export function mountNutrition(root, showToday=false){
  const goals=()=>records.find(x=>x.key===GOAL_KEY)?.value||null;
  const recent=()=>{
   const seen=new Set();return records.filter(x=>x.key.startsWith('nutrition:entry:')).sort((a,b)=>b.value.date.localeCompare(a.value.date)).filter(x=>{
-   const v=x.value.food,signature=v.code||JSON.stringify(v);if(seen.has(signature))return false;seen.add(signature);return true;
+   const v=x.value.food,signature=v.code||JSON.stringify([v.name,v.unit??'grams',v.basis,...NUTRI.map(k=>v[k])]);if(seen.has(signature))return false;seen.add(signature);return true;
   }).slice(0,8);
  };
  function paint(message=''){
@@ -111,16 +119,29 @@ export function mountNutrition(root, showToday=false){
   closeCamera();stopLookup();editKey=null;draftFood=null;
   const items=dayItems(),target=goals(),sum=totals(items.map(row=>row.value)),rec=recent();
   const today=localDate(),tomorrow=localTomorrow(),planned=isPlanned();
-  shell(`<section class="nt-intro"><div class="nt-kicker">YOUR FUEL</div><h1>Nutrition</h1><p class="muted">Track what you eat, without leaving your training app.</p></section>
+  const meals=previousMeals(records,selectedDay);
+  shell(`${heading}
+  <div class="room-grid">
+  <div class="flow food-overview">
   <section class="card nt-card nt-summary" aria-label="Daily summary"><div class="nt-top"><h2>${planned?'Planned totals':'Daily totals'}</h2><label><span class="sr-only">Log date</span><input id="nt-day" type="date" value="${selectedDay}"></label></div>
-  <div class="nt-days" role="group" aria-label="Quick date selection">${[['today','Today',today],['tomorrow','Tomorrow',tomorrow]].map(([key,label,date])=>`<button type="button" class="secondary-button" data-nt="${key}" aria-pressed="${selectedDay===date}">${label}</button>`).join('')}</div>
+  <div class="nt-days" role="group" aria-label="Quick date selection"><button type="button" class="secondary-button" data-nt="prev-date" aria-label="Previous day">‹</button>${[['today','Today',today],['tomorrow','Tomorrow',tomorrow]].map(([key,label,date])=>`<button type="button" class="secondary-button" data-nt="${key}" aria-pressed="${selectedDay===date}">${label}</button>`).join('')}<button type="button" class="secondary-button" data-nt="next-date" aria-label="Next day">›</button></div>
   ${planned?'<p class="muted nt-note">These foods count toward the selected date only. You can edit them later.</p>':''}
-  <div class="nt-stats">${summaryStats(sum,target)}</div>
+  <div class="macro-panel">${summaryStats(sum,target)}</div>
   ${selectedDay===today&&/(iPhone|iPad|iPod)/i.test(navigator.userAgent)?`<div class="nt-widget" role="group" aria-label="iPhone Home Screen widget"><div class="nt-widget-actions">${typeof navigator.share==='function'?'<button type="button" class="secondary-button" data-nt="widget-share">Share to widget</button>':''}<button type="button" class="secondary-button" data-nt="widget-sync">Copy widget totals</button><a class="quiet-button" href="./widgets/" target="_blank" rel="noopener">Set up widget</a></div><p class="nt-message" data-nt-widget-status role="status"></p></div>`:''}</section>
   ${pendingPlan?`<section class="card nt-card nt-plan"><h2>Maintenance plan</h2><p>${sumLine(pendingPlan)}</p><button type="button" class="primary-button" data-nt="apply">Use these targets</button></section>`:''}
+  <details class="card nt-card nt-goals"><summary>Daily targets &amp; maintenance plan</summary>
+  <p class="muted">Start with a steady target on training and rest days. Compare two weekly weight averages before changing calories. Nutrition entries are included in STRYVEX backups.</p>
+  <form data-nt-form="goals" class="nt-stack"><div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,target?.[k])).join('')}</div><p role="alert" class="nt-error"></p><button class="primary-button">Save targets</button></form></details>
+  <section class="card nt-card nt-log"><div class="nt-top"><h2>${planned?'Planned meals':'Food log'}</h2>${items.length?`<small class="nt-log-count">${items.length} ${items.length===1?'item':'items'}</small>`:''}</div>${groupList(items,planned)}</section>
+  </div><div class="flow food-actions">
   <section class="card nt-card nt-add" aria-label="Add a food"><div class="nt-top"><h2>Add food</h2><button type="button" class="quiet-button" data-nt="manual">Add manually</button></div>
    <form class="nt-lookup" data-nt-form="food-search"><label class="sr-only" for="nt-food-query">Food name</label><input id="nt-food-query" name="food-query" type="search" enterkeyhint="search" maxlength="100" placeholder="Food or restaurant" autocomplete="off" required><button class="secondary-button">Search</button></form>
-   <p class="muted nt-note">Try “2 slices whole wheat bread,” “½ cup cooked chickpeas,” or “1 tbsp peanut butter.”</p>
+   <div class="food-actions-row">
+     <button type="button" class="secondary-button" data-nt="camera"><svg viewBox="0 0 24 24"><path d="M3 6v12M6 6v12M11 6v12M14 6v12M17 6v12M21 6v12M8 6v12"/></svg>Scan barcode</button>
+     <button type="button" class="secondary-button" data-nt="quick"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>Quick macros</button>
+     ${meals.length?'<button type="button" class="secondary-button" data-nt="repeat-meal"><svg viewBox="0 0 24 24"><path d="m4 10 4-4m-4 4L1 6m3 4a9 9 0 1 1 2 8"/></svg>Repeat meal</button>':''}
+   </div>
+   <p class="muted nt-note">Search by portion, like “2 eggs” or “1 tbsp peanut butter”.</p>
    <p class="nt-message" data-nt-search-status role="status"></p>
    <div class="nt-matches" data-nt-estimate-results aria-label="Spelling suggestions" hidden></div>
    <div class="nt-matches" data-nt-results aria-label="Food search results" hidden></div>
@@ -134,7 +155,7 @@ export function mountNutrition(root, showToday=false){
      <button class="secondary-button">Use these values</button><p class="nt-error" data-nt-paste-error role="alert"></p>
     </form>
    </details>
-   <button type="button" class="primary-button nt-scan" data-nt="camera">Scan barcode</button>
+
    <div class="nt-camera" data-nt-camera hidden><video playsinline muted aria-label="Barcode camera preview"></video><button type="button" class="secondary-button" data-nt="closecamera">Close camera</button></div>
    <details class="nt-scan-options"><summary>More barcode options</summary>
    <div class="nt-scan-options-body"><form class="nt-lookup" data-nt-form="lookup"><label class="sr-only" for="nt-code">Barcode digits</label><input id="nt-code" name="barcode" type="text" inputmode="numeric" maxlength="14" placeholder="Enter barcode" required><button class="secondary-button">Look up</button></form>
@@ -142,15 +163,40 @@ export function mountNutrition(root, showToday=false){
    <p class="muted nt-note">Online lookups send the food name you search for or the barcode to <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a>. Portion weights, camera images and your food log stay on this device.</p></div></details>
   </section>
   <p class="nt-message" data-nt-status role="status">${esc(message)}</p><section class="card nt-card" data-nt-editor hidden></section>
-  <section class="card nt-card nt-log"><div class="nt-top"><h2>${planned?'Planned meals':'Food log'}</h2>${items.length?`<small class="nt-log-count">${items.length} ${items.length===1?'item':'items'}</small>`:''}</div>${groupList(items,planned)}</section>
   ${rec.length?`<section class="card nt-card"><h2>Recent foods</h2><div class="nt-recent">${rec.map(x=>`<button type="button" class="secondary-button" data-nt="reuse" data-key="${esc(x.key)}">${esc(x.value.food.name)}</button>`).join('')}</div></section>`:''}
-  <details class="card nt-card nt-goals"><summary>Daily targets &amp; maintenance plan</summary>
-  <p class="muted">Start with a steady target on training and rest days. Compare two weekly weight averages before changing calories. Nutrition entries are included in STRYVEX backups.</p>
-  <form data-nt-form="goals" class="nt-stack"><div class="nt-inputs">${NUTRI.map(k=>numeric(LABEL[k]+(k==='kcal'?' (kcal)':' (g)'),k,target?.[k])).join('')}</div><button class="primary-button">Save targets</button></form></details>`);
+  </div></div>`);
  }
  async function refresh(message=''){
   const rows=await listNutrition();if(dead)return;
   records=rows;loaded=true;paint(message);
+ }
+ function repeatMeal(){
+  const meals=previousMeals(records,selectedDay);
+  const section=root.querySelector('[data-nt-editor]');
+  closeCamera();stopLookup();editKey=null;draftFood={};
+  section.hidden=false;
+  section.innerHTML=`<div class="nt-top"><h2 tabindex="-1">Repeat a meal</h2><button class="quiet-button" data-nt="canceledit">Close</button></div>
+   <form data-nt-form="repeat" class="nt-stack">
+     <label class="nt-field">Previous meal<select name="source">${meals.map((m,i)=>`<option value="${i}">${m.date} · ${m.meal} · ${m.items.length} items</option>`).join('')}</select></label>
+     <div class="repeat-list"></div>
+     <label class="nt-field">Add to ${selectedDay}<select name="meal">${MEALS.map(m=>`<option>${m}</option>`).join('')}</select></label>
+     <output class="nt-portion" aria-live="polite"></output>
+     <p class="nt-error" data-nt-error role="alert"></p><button class="primary-button">Add selected foods</button>
+   </form>`;
+  const form=section.querySelector('form');
+  function update(source){
+    const meal=meals[Number(form.elements.source.value)];
+    if(source){
+      form.elements.meal.value=meal.meal;
+      form.querySelector('.repeat-list').innerHTML=meal.items.map((v,i)=>`<label><input type="checkbox" checked name="items" value="${i}"><span>${esc(v.food.name)}<small>${amountLabel(v)} · ${formatEnergy(portion(v.food,entryAmount(v)).kcal)}</small></span></label>`).join('');
+    }
+    const chosen=meal.items.filter((_,i)=>form.querySelectorAll('[name=items]')[i].checked);
+    form.querySelector('output').textContent=sumLine(totals(chosen));
+    form.querySelector('button').disabled=!chosen.length;
+  }
+  form.onchange=e=>update(e.target.name==='source');
+  update(true);
+  section.querySelector('h2').focus();
  }
  function editor(values={},old=null,reuse=null,estimate=null,manual=false,barcodeMode=null){
   if(dead)return;
@@ -349,7 +395,24 @@ export function mountNutrition(root, showToday=false){
   if(saving)return;saving=true;
   try{
    const data=get(f);
-   if(kind==='goals'){await saveSetting(GOAL_KEY,goal(data));await refresh('Daily targets saved.');return;}
+   if(kind==='repeat'){
+     const meal=previousMeals(records,selectedDay)[Number(data.source)];
+     const selected=new FormData(f).getAll('items').map(i=>entry({...meal.items[Number(i)],meal:data.meal,date:selectedDay}));
+     if(!selected.length)return;
+     const existing=dayItems().filter(r=>r.value.meal===data.meal);
+     if(existing.some(({value})=>selected.some(v=>v.food.name===value.food.name))&&!confirm('This meal already includes one of these foods. Add another portion?'))return;
+     await addMeal(selected);
+     await refresh(selected.length+(selected.length===1?' food':' foods')+' added to '+data.meal+'.');
+     root.querySelector('.nt-log')?.scrollIntoView({block:'nearest'});
+     return;
+   }
+   if(kind==='goals'){
+     try{await saveSetting(GOAL_KEY,goal(data));}
+     catch(error){f.querySelector('[role=alert]').textContent=error.message;return;}
+     await refresh('Daily targets saved.');
+     root.querySelector('.nt-summary')?.scrollIntoView({block:'start'});
+     return;
+   }
    const unchanged=(barcodeDraft?.original.source??draftFood?.source)==='off'&&['name','basis',...NUTRI].every(k=>k==='name'?data[k].trim()===(barcodeDraft?.original??draftFood)[k]:Number(data[k].replace(',','.'))===(barcodeDraft?.original??draftFood)[k]);
    const serving=f.dataset.unit==='serving';
    const measured=f.dataset.packageMode==='serving';
@@ -360,7 +423,7 @@ export function mountNutrition(root, showToday=false){
    await saveSetting(key,checked);
    if(checked.food.code)try{await saveSetting(fkey(checked.food.code),checked.food);}catch{/* Entry is already saved. */}
    await refresh(editing?'Food entry updated.':planned?'Food added to your plan.':'Food logged.');
-  }catch(err){if(kind==='entry')error(err.message);else status(err.message);}
+  }catch(err){if(kind==='entry'||kind==='repeat')error(err.message);else status(err.message);}
   finally{saving=false;}
  });
  const estimateForDraft=form=>{
@@ -395,6 +458,21 @@ export function mountNutrition(root, showToday=false){
   if(!loaded)return;
   const kind=b.dataset.nt;
   try{
+   if(saving)return;
+   if(kind==='prev-date'||kind==='next-date')selectDay(dayOffset(selectedDay,kind==='prev-date'?-1:1),`[data-nt="${kind}"]`);
+   if(kind==='targets'){
+     const goals=root.querySelector('.nt-goals');
+     goals.open=true;goals.querySelector('input').focus();
+   }
+   if(kind==='repeat-meal')repeatMeal();
+   if(kind==='quick'){
+     closeCamera();stopLookup();status('');
+     editor({name:'Quick macros',unit:'serving',servings:1});
+     const form=root.querySelector('[data-nt-form="entry"]');
+     form.querySelector('[name=servings]').closest('label').hidden=true;
+     form.querySelector('.nt-note').textContent='Enter totals for one portion. Rename it to reuse later.';
+     form.querySelector('[name=kcal]').focus();
+   }
    if(kind==='widget-sync'||kind==='widget-share'){
     const widgetStatus=root.querySelector('[data-nt-widget-status]');
     if(saving){widgetStatus.textContent='Wait for your changes to finish saving, then try again.';return;}

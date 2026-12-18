@@ -1,22 +1,22 @@
 import { getRecommendation } from './progression.js';
-import { dayKey, guidance } from './recovery.js';
+import { dayKey, guidance, recoveryCaution } from './recovery.js';
 import { cardioWeek, CARDIO_GOAL } from './cardio.js';
 import { physiqueStats } from './physique.js';
-export function buildCoach({history=[],recovery=[],cardio=[],physique=[],workout=null,now=new Date()}={}){
+export function buildCoach({profile={low:160,high:165},history=[],recovery=[],cardio=[],physique=[],workout=null,now=new Date()}={}){
  const today=dayKey(now),check=recovery.find(x=>x.date===today);
  const start=new Date(now);start.setDate(start.getDate()-(start.getDay()+6)%7);start.setHours(0,0,0,0);
  const weekly=history.filter(x=>x.status==='completed'&&Date.parse(x.completedAt)>=+start&&Date.parse(x.completedAt)<=+now);
  const cw=cardioWeek(cardio,now),ps=physiqueStats(physique.filter(x=>x.date<=today));
- const cautious=check&&(check.sleep<6||check.energy<=2||check.quality<=2||check.stress>=4);
- const title=cautious?'Consider a lighter day':workout?'Ready for '+workout.name+' Day':'Recovery day';
+ const cautious=recoveryCaution(check);
+ const title=cautious?'Consider a lighter day':workout?'Ready for '+workout.name+(workout.id?.startsWith('full-body-')?'':' Day'):'Recovery day';
  const daily=check?guidance(check):'No recovery check-in today. Use how you feel to decide your training intensity.';
  const priorities=[];
  if(workout)priorities.push(cautious?'Consider fewer sets or a rest day; do not force progression.':'Use your exercise progression recommendations and controlled form.');
  else priorities.push('Rest or choose comfortable light activity if you feel well.');
  if(check?.soreness.length)priorities.push('Reported soreness: '+check.soreness.join(', ')+'. Adjust affected movements; avoid painful exercises.');
  priorities.push(cw.count>=CARDIO_GOAL?'Weekly cardio session goal reached.':'Cardio: '+cw.count+' of '+CARDIO_GOAL+' sessions this week. Schedule remaining sessions as appropriate.');
- const weight=ps.average===null?'Not enough weigh-ins to assess weight.':ps.average.toFixed(1)+' lb average over the seven days ending at your latest weigh-in. '+(ps.average>=160&&ps.average<=165?'Within your target range.':'Compare longer-term trends with your target of 160–165 lb.');
- return {title,daily,priorities,exercises:exerciseCoaching(workout,history.filter(s=>Date.parse(s.completedAt)<=+now),cautious),weekly:{strength:weekly.length,cardio:cw.count,minutes:cw.minutes,recovery:recovery.filter(x=>x.date>=dayKey(start)&&x.date<=today).length,weight},hasCheck:!!check};
+ const weight=ps.average===null?'Not enough weigh-ins to assess weight.':ps.average.toFixed(1)+' lb average over the seven days ending at your latest weigh-in. '+(ps.average>=profile.low&&ps.average<=profile.high?'Within your target range.':'Compare longer-term trends with your target of '+profile.low+'–'+profile.high+' lb.');
+ return {title,daily,priorities,check,exercises:exerciseCoaching(workout,history.filter(s=>Date.parse(s.completedAt)<=+now),cautious),weekly:{strength:weekly.length,cardio:cw.count,minutes:cw.minutes,recovery:recovery.filter(x=>x.date>=dayKey(start)&&x.date<=today).length,weight},hasCheck:!!check};
 }
 
  // Compare only full sessions with matching exercise, routine, set count and load.
@@ -47,14 +47,18 @@ export function exerciseCoaching(workout,history,cautious=false){
 
 export function coachHighlights(advice){
  const lines=[];
- if(advice.title==='Consider a lighter day')lines.push('Recovery is low: consider fewer sets or rest.');
- const sore=advice.priorities.find(p=>p.startsWith('Reported soreness:'));
- if(sore)lines.push(sore.split('. Adjust')[0]+'. Avoid painful movements.');
- if(advice.title!=='Consider a lighter day'){
- for(const e of advice.exercises.filter(e=>e.type==='reduce'))lines.push(e.name+': consider '+e.weight+' lb.');
- for(const e of advice.exercises.filter(e=>e.type==='increase'))lines.push(e.name+': try '+e.weight+' lb if form stays controlled.');
- for(const e of advice.exercises.filter(e=>e.trend==='flat'&&e.type!=='increase'&&e.type!=='reduce'))lines.push(e.name+': review rest and technique.');
+ const c=advice.check;
+ if(c){
+   const reasons=[c.sleep<6&&c.sleep+' hours of sleep',c.energy<=2&&'low energy',c.quality<=2&&'poor sleep quality',c.stress>=4&&'high stress'].filter(Boolean);
+   if(reasons.length) lines.push(`Your check-in shows ${reasons.join(', ')}. Consider a lighter session or rest today.`);
+   if(c.soreness.length)lines.push(`You reported soreness in ${c.soreness.join(', ').toLowerCase()}. Warm up gently and skip painful movements.`);
  }
- if(!lines.length)lines.push(advice.title==='Recovery day'?'Rest or light activity.':'Follow your planned workout if you feel well.');
+ if(!lines.length){
+   const lift=['reduce','reassess','increase','reps','limit'].map(type=>advice.exercises.find(e=>e.type===type)).find(Boolean);
+   if(lift)lines.push(lift.name+' · '+lift.advice);
+   const flat=advice.exercises.find(e=>e.trend==='flat');
+   if(flat)lines.push(flat.name+' has held steady for three sessions. Review rest time and technique before adding weight.');
+ }
+ if(!lines.length)lines.push(advice.title==='Recovery day'?'Keep it light today. A short walk or a rest day is fine.':advice.daily);
  return lines.slice(0,3);
 }

@@ -13,3 +13,9 @@ export function guidance(v){if(!v)return 'Check in if you want guidance before t
  if(v.soreness.length)return 'Warm up and adjust training for sore muscles. Avoid movements that cause pain.';
  return 'Follow your planned routine if you feel well. Adjust as needed.';}
 export function parseRir(v){if(v===''||v===null)return null;const n=Number(v);if(!Number.isInteger(n)||n<0||n>5)throw new Error('RIR must be 0–5.');return n;}
+
+// Use one rule for the dashboard, one-tap targets and the detailed set editor.
+export function recoveryCaution(check){
+ return Boolean(check && (check.sleep<6 || check.quality<=2 || check.energy<=2 ||
+   check.stress>=4 || check.soreness?.length));
+}

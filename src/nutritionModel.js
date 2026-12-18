@@ -111,3 +111,14 @@ export function validateNutritionSetting(key,value){
  }
  throw Error('Invalid nutrition record.');
 }
+
+export function previousMeals(records, destination) {
+  const groups=new Map();
+  for(const {key,value} of records){
+    if(!key.startsWith('nutrition:entry:')||value.date>=destination)continue;
+    const id=value.date+':'+value.meal;
+    if(!groups.has(id))groups.set(id,{date:value.date,meal:value.meal,items:[]});
+    groups.get(id).items.push(value);
+  }
+  return [...groups.values()].sort((a,b)=>b.date.localeCompare(a.date)||MEALS.indexOf(a.meal)-MEALS.indexOf(b.meal)).slice(0,40);
+}

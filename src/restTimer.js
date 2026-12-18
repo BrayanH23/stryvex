@@ -6,7 +6,11 @@ export function holdSeconds(startedAt,now){
 
 const MAX_REST=30*60*1000;
 const DEFAULT_REST=120000;
-export const startRest=(now=Date.now())=>({endsAt:now+DEFAULT_REST,durationMs:DEFAULT_REST});
+let preferredRest=DEFAULT_REST;
+export function setDefaultRest(seconds) {
+  preferredRest=Number.isInteger(seconds)&&seconds>=30&&seconds<=300?seconds*1000:DEFAULT_REST;
+}
+export const startRest=(now=Date.now())=>({endsAt:now+preferredRest,durationMs:preferredRest});
 export function restMs(rest,now=Date.now()){
  const ms=rest?.pausedMs??(Number.isFinite(rest?.endsAt)?rest.endsAt-now:0);
  return Number.isFinite(ms)?Math.min(MAX_REST,Math.max(0,ms)):0;
