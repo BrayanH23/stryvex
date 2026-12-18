@@ -49,9 +49,9 @@ function summaryStats(sum,target){
    ${energy&&target?`<small class="nt-energy-note">${energyNote}</small>`:''}</div>`;
  }).join('');
 }
-export function mountNutrition(root){
+export function mountNutrition(root, showToday=false){
  const mountedToday=localDate();
- if(selectedDay===lastToday)selectedDay=mountedToday;
+ if(showToday||selectedDay===lastToday)selectedDay=mountedToday;
  lastToday=mountedToday;
  let dead=false, loaded=false, records=[], control=null, cameraVersion=0, requestVersion=0, controller=null, editKey=null, draftFood=null, barcodeDraft=null;
  let matches=[], restaurantMatches=[], estimateMatches=[], searchPortion=null, manualDrafts={};

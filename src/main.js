@@ -1,4 +1,5 @@
-import { guideButton, showGuide } from './guides.js';
+import { dailyFuel, fuelMarkup, repTargets, targetStrip } from './trainingDay.js';
+import { guideButton, showGuide, showLibrary } from './guides.js';
 import { buildCoachingReport, coachingRange, defaultCoachingRange, downloadCoachingReport } from './coachingReport.js';
 import { captureNutritionLink, mountNutrition } from './nutrition.js';
 import { renderProgressSpotlight } from './progressSpotlight.js';
@@ -22,6 +23,7 @@ import {
   openDatabase,
   getCompletedSessions,
   getCoachingSettings,
+  listNutrition,
   correctCompletedSet,
   deleteSession,
   getSetting,
@@ -80,8 +82,8 @@ const weekPlan=(id=weekId())=>planForWeek(scheduleSettings,id);
 const weekKey=(plan=weekPlan(),id=weekId())=>scheduleKey(plan.id,id);
 const nextWeekId=()=>{const date=new Date();date.setDate(date.getDate()+7);return weekId(date);};
 const displayWorkout=workout=>String(workout.name??'Workout')+(String(workout.workoutId??workout.id).startsWith('full-body-')?'':' Day');
-function thisWeek(){
- const id=weekId(),plan=weekPlan(id),saved=scheduleSettings.get(weekKey(plan,id));
+function thisWeek(id=weekId()){
+ const plan=weekPlan(id),saved=scheduleSettings.get(weekKey(plan,id));
  return validWeek(saved,plan.id)?saved:plan.week;
 }
 async function loadSchedules(){
@@ -403,7 +405,9 @@ function renderDashboard(selected = weekdayIndex(), preserveTools = false) {
   const action = active ? 'Resume workout' : workout && !alreadyDone ? 'Start workout' : 'View training plan';
   const actionAttr = active || !workout || alreadyDone ? 'data-page="workout"' : `data-start="${workout.id}"`;
   const cardioStats = cardioWeek(cardio);
-  const preview = session ?? plan.workouts[0];
+  const nextId = schedule.slice(selected + 1).find(Boolean) ?? thisWeek(nextWeekId()).find(Boolean);
+  const preview = session ?? allWorkouts.find(w => w.id === nextId);
+
   const total = preview.exercises.reduce((n,e) => n + (e.logs?.length ?? e.sets), 0);
   const dayTitle = selected === today ? 'Today' : weekdays[selected];
   // Preserve a recovery check-in draft while browsing other days.
@@ -446,16 +450,23 @@ function renderDashboard(selected = weekdayIndex(), preserveTools = false) {
         </div>
       </section>
       <section class="dash-card exercise-list">
-        <div class="between row"><h2>${session?'Exercises':'Plan preview · '+displayWorkout(preview)}</h2>
+        <div class="between row"><h2>${session?'Exercises':'Next up · '+displayWorkout(preview)}</h2>
           <button class="dash-link" data-page="workout">${active?'Resume':'View plan'} ${icon('arrow')}</button>
         </div>
         ${preview.exercises.map(e => guideButton(e)).join('')}
+        <button class="library-link" data-library aria-haspopup="dialog">${icon('layers')} Exercise library ${icon('arrow')}</button>
       </section>
       <aside class="dash-side">
         <section class="dash-card tools">
           <h2>Training tools</h2>
           <div class="today-support">${recoveryCard()}${coachCard()}</div>
           <button class="cardio-link" data-page="cardio">${toolLabel('cardio','Cardio',cardioStats.count+' / '+CARDIO_GOAL+' sessions this week')}<span class="chevron"></span></button>
+        </section>
+        <section class="dash-card daily-fuel">
+          <div class="row between"><h2>Today’s nutrition</h2>
+            <button class="dash-link" data-page="nutrition" data-today>Food log ${icon('arrow')}</button>
+          </div>
+          <div class="fuel-grid"></div>
         </section>
         <section class="dash-card recent">
           <div class="row between"><h2>Recent workouts</h2>${history.length?'<button class="dash-link" data-page="progress">See all '+icon('arrow')+'</button>':''}</div>
@@ -466,6 +477,17 @@ function renderDashboard(selected = weekdayIndex(), preserveTools = false) {
     ${navigation('home')}
   `;
   if (side) app.querySelector('.dash-side').replaceWith(side);
+  else refreshFuel();
+}
+
+async function refreshFuel() {
+  const grid = app.querySelector('.fuel-grid');
+  if (!grid) return;
+  try {
+    grid.innerHTML = fuelMarkup(dailyFuel(await listNutrition()));
+  } catch {
+    grid.textContent = 'Open the food log to check your entries.';
+  }
 }
 
 function renderWorkout() {
@@ -976,6 +998,7 @@ function renderFocusSet(session){
  const advice=getRecommendation(exercise,history,session.workoutId);
  const field=(name,label,value,options)=>`<label>${label}<input type="number" data-actual="${name}" data-field="${name}" data-exercise="${safeNote(exercise.id)}" data-index="${index}" value="${safeNote(value)}" placeholder="—" ${options}></label>`;
  const check=recovery.find(x=>x.date===dayKey());
+ const targets=repTargets(exercise,advice,check);
  const cautious=check&&(check.sleep<6||check.energy<=2||check.quality<=2||check.stress>=4);
  const hint=cautious?'Your recovery check-in suggests taking it easier today.':advice.plan?.[index]!=null
   ?`${advice.plan[index]} ${unit.toLowerCase()} for this set · ${advice.plan.join(' / ')} overall`
@@ -986,6 +1009,7 @@ function renderFocusSet(session){
   <h2 id="focus-heading" tabindex="-1">${safeNote(exercise.name)}</h2>
   ${guideButton(exercise,true)}
   <p class="stage-prescription">${prescription} ${unit.toLowerCase()}<span aria-hidden="true"> / </span><span>${bodyweight?weightLabel(exercise):'Target range'}</span></p>
+  ${running?'':targetStrip(exercise,index,advice,targets)}
   <div id="focus-rest" ${running?'hidden':''} data-next="Set ${index+1} of ${exercise.logs.length}"></div>
   ${timed?`<div class="hold-watch row between">
     <div><p class="eyebrow accent">${running?'Hold in progress':'Hold stopwatch'}</p><p class="muted">${running?'Stop when you finish your hold.':'Start when you’re in position.'}</p></div>
@@ -997,8 +1021,9 @@ function renderFocusSet(session){
     <div class="stage-entry-label"><span>Log this set</span>${previous?`<span>Last: <strong>${bodyweight?'':previous.weight+' lb × '}${previous.reps} ${unit.toLowerCase()}</strong></span>`:''}</div>
     <div class="focus-fields">${bodyweight?'':field('weight',exercise.weightMode==='per-dumbbell'?'Weight (lb each)':exercise.weightMode==='per-side'?'Weight (lb per side)':'Weight (lb)',draft.weight,'inputmode="decimal" min="0" max="52.5" step="any"')}${field('reps',unit,draft.reps,'inputmode="numeric" min="1" step="1" required')}</div>
     <div class="set-shortcuts">
+    ${targets && !timed ? `<button class="secondary-button apply-target" data-action="apply-target">Use target · ${targets[index]} reps</button>` : ''}
     ${!bodyweight&&again?`<button class="secondary-button" data-action="same-set-weight">Use ${again.weight} lb again</button>`:''}
-    ${previous&&(bodyweight||Number.isFinite(previous.weight))?'<button class="secondary-button" data-action="match-last-set">Match last time</button>':''}
+    ${previous&&(bodyweight||Number.isFinite(previous.weight))&&(!targets||targets[index]!==previous.reps)?'<button class="secondary-button" data-action="match-last-set">Match last time</button>':''}
     </div>
     ${timed?'<button type="button" class="secondary-button hold-log-manual" data-focus-log>Log seconds &amp; rest</button>':''}
     <p class="focus-error" role="alert" hidden></p>
@@ -1344,7 +1369,7 @@ function renderProfile() {
   `;
 }
 
-function render(page = currentPage, scroll = true) {
+function render(page = currentPage, scroll = true, foodToday = false) {
   unmountNutrition?.();
   unmountNutrition = null;
   const openPhysique = page==='physique'&&currentPage==='physique'
@@ -1366,7 +1391,7 @@ function render(page = currentPage, scroll = true) {
   switch (page) {
     case 'nutrition':
       app.innerHTML = header() + '<main class="nutrition-screen"></main>' + navigation('nutrition');
-      unmountNutrition = mountNutrition(app.querySelector('.nutrition-screen'));
+      unmountNutrition = mountNutrition(app.querySelector('.nutrition-screen'), foodToday);
       break;
     case 'physique':
       renderPhysique();break;
@@ -1490,6 +1515,10 @@ app.addEventListener('click', async event => {
   const button = event.target.closest('button');
 
   if (!button) return;
+  if (button.hasAttribute('data-library')) {
+    showLibrary();
+    return;
+  }
   if (button.dataset.guide) {
     showGuide(button.dataset.guide);
     return;
@@ -1558,13 +1587,19 @@ app.addEventListener('click', async event => {
       app.querySelector('#focus-heading')?.focus({preventScroll:true});
       return;
     }
-    if(button.dataset.action==='match-last-set'||button.dataset.action==='same-set-weight'){
+    if(['match-last-set','same-set-weight','apply-target'].includes(button.dataset.action)){
       const session=getCurrentWorkout(),current=focusSet(session);
       if(!current)return;
       const {exercise,index}=current;
       const entry=button.closest('.focus-entry'),weight=entry.querySelector('[data-field="weight"]'),reps=entry.querySelector('[data-field="reps"]');
       const again=button.dataset.action==='same-set-weight';
-      const prior=again?exercise.logs.slice(0,index).findLast(s=>s.completed&&Number.isFinite(s.weight)):
+      let prior;
+      if (button.dataset.action==='apply-target') {
+        const advice = getRecommendation(exercise,history,session.workoutId);
+        const targets = repTargets(exercise,advice,recovery.find(x=>x.date===dayKey()));
+        if (!targets) return;
+        prior = {weight:advice.weight,reps:targets[index]};
+      } else prior=again?exercise.logs.slice(0,index).findLast(s=>s.completed&&Number.isFinite(s.weight)):
         getPerformance(exercise,history,session.workoutId)[0]?.sets.find(s=>s.index===index);
       if(!prior)return;
       if(weight&&Number.isFinite(prior.weight)){weight.value=prior.weight;rememberDraft(session,exercise,index,'weight',weight.value);}
@@ -1873,7 +1908,7 @@ if (button.dataset.deleteHistory) {
 
 if (button.dataset.page) {
   if(currentPage==='cardio'&&button.dataset.page!=='cardio'){if(cardioTimer&&!confirm('Leave cardio and discard running timer?'))return;cardioTimer=null;cardioEdit=null;}
-  render(button.dataset.page);
+  render(button.dataset.page,true,button.hasAttribute('data-today'));
   return;
 }
 

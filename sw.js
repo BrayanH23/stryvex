@@ -1,4 +1,4 @@
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 
 const CACHE_PREFIX = 'forge-app-';
 
@@ -14,6 +14,7 @@ const APP_FILES = [
   './src/main.js',
   './src/dashboard.css',
   './src/guides.js',
+  './src/trainingDay.js',
   './icons/stryvex.svg',
   './src/style.css',
   './src/program.js',

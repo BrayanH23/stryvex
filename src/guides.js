@@ -67,6 +67,7 @@ export async function showGuide(id) {
     <h2 id="guide-title">${e.name}</h2>
     ${video ? '<video muted playsinline controls loop hidden aria-label="Silent exercise demonstration"></video>' : ''}
     <img src="./media/${photo}.webp" alt="Two positions of the movement">
+    ${video ? '<div class="demo-tools" hidden><button data-slow aria-pressed="false">Half speed</button><button data-stills>View photos</button></div>' : ''}
     <p>${cues}</p>
     ${video ? '<small hidden>Video by Goulart via wger · Edited · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> · <a href="./media/credits.txt" target="_blank" rel="noopener">Sources</a></small>' : ''}`;
   document.body.append(dialog);
@@ -93,18 +94,82 @@ export async function showGuide(id) {
     url = URL.createObjectURL(blob);
     const photos = dialog.querySelector('img');
     const credits = dialog.querySelector('small');
+    const tools = dialog.querySelector('.demo-tools');
+    const slow = tools.querySelector('[data-slow]');
+    const stills = tools.querySelector('[data-stills]');
+    slow.onclick = () => {
+      const half = player.playbackRate !== 0.5;
+      player.playbackRate = half ? 0.5 : 1;
+      slow.setAttribute('aria-pressed', String(half));
+    };
+    stills.onclick = () => {
+      const showVideo = player.hidden;
+      if (!showVideo) player.pause();
+      player.hidden = slow.hidden = credits.hidden = !showVideo;
+      photos.hidden = showVideo;
+      stills.textContent = showVideo ? 'View photos' : 'View video';
+      if (showVideo) player.play().catch(() => {});
+    };
     player.onloadedmetadata = () => {
+      if (!dialog.open) return;
+      tools.hidden = false;
       photos.hidden = true;
       credits.hidden = player.hidden = false;
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) player.play().catch(() => {});
     };
     player.onerror = () => {
       photos.hidden = false;
-      credits.hidden = player.hidden = true;
+      tools.hidden = credits.hidden = player.hidden = true;
     };
     player.src = url;
     player.load();
   } catch {
     // The self-contained photo guide and cues stay available.
   }
+}
+
+// Browse planned lifts and substitutes without opening or changing a session.
+export function showLibrary() {
+  const library = document.createElement('dialog');
+  library.className = 'form-guide library';
+  library.setAttribute('aria-labelledby', 'library-title');
+  library.innerHTML = `<form method="dialog">
+    <h2 id="library-title">Exercise library</h2>
+    <button aria-label="Close library">×</button>
+  </form>
+  <div class="library-filters">
+    <input type="search" aria-label="Search exercises" placeholder="Search exercises">
+    <button aria-pressed="false">Videos</button>
+  </div>
+  <p class="muted" role="status"></p>
+  <div class="library-list"></div>`;
+  const query = library.querySelector('input');
+  const filter = library.querySelector('[aria-pressed]');
+  const list = library.querySelector('.library-list');
+  function update() {
+    const words = query.value.toLowerCase().trim().split(/[\s-]+/);
+    const results = [...byId.values()].filter(e => {
+      const text = [e.name, e.muscle, e.equipment].join(' ').toLowerCase();
+      return words.every(w => text.includes(w)) &&
+        (filter.getAttribute('aria-pressed') === 'false' || guides[e.id][1]);
+    });
+    list.innerHTML = results.map(e => guideButton(e)).join('');
+    library.querySelector('[role=status]').textContent = results.length
+      ? results.length + (results.length === 1 ? ' exercise' : ' exercises')
+      : 'No matches. Try another search or clear the video filter.';
+    list.scrollTop = 0;
+  }
+  query.oninput = update;
+  filter.onclick = () => {
+    filter.setAttribute('aria-pressed', String(filter.getAttribute('aria-pressed') !== 'true'));
+    update();
+  };
+  list.onclick = event => {
+    const button = event.target.closest('[data-guide]');
+    if (button) showGuide(button.dataset.guide);
+  };
+  library.onclose = () => library.remove();
+  document.body.append(library);
+  update();
+  library.showModal();
 }
