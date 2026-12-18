@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node --input-type=module -e \"import {cpSync} from 'node:fs'; cpSync('widgets', 'dist/widgets', {recursive:true})\"",
+    "build": "vite build --base=./ && node tools/build-offline.js",
     "preview": "vite preview",
     "build:scanner": "esbuild src/nutritionScanner.js --bundle --minify --format=esm --target=safari15,chrome100 --legal-comments=eof --outfile=src/vendor/nutritionScanner.js"
   },

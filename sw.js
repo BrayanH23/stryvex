@@ -1,4 +1,4 @@
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 
 const CACHE_PREFIX = 'forge-app-';
 
@@ -12,6 +12,9 @@ const APP_FILES = [
   './manifest.json',
 
   './src/main.js',
+  './src/dashboard.css',
+  './src/guides.js',
+  './icons/stryvex.svg',
   './src/style.css',
   './src/program.js',
   './src/trainingWeek.js',
@@ -48,9 +51,20 @@ const APP_FILES = [
   './icons/apple-touch-icon.png',
 ];
 
+// Keep first install usable if an optional clip fails to download.
+const MEDIA_FILES = [
+  'inter.woff2', 'display.woff2', 'credits.txt',
+  ...[1,3,14,17,18,23].map(id => `cover-${id}.webp`),
+  ...[26,52,85,109,113,182,193,223,225,227,229,241,244,245,299,304,
+    311,343,346,381,449,490,546,575,595,596,674,742,763,767,800,835].map(id => `${id}.webp`),
+  ...[80,96,98,155,180,184,185,189,194,200,224,227,233,236,245,248].map(id => `${id}.mp4`),
+].map(name => './media/' + name);
+
 const APP_URLS = APP_FILES.map(
   path => new URL(path, ROOT).href
 );
+
+const MEDIA_URLS = MEDIA_FILES.map(path => new URL(path, ROOT).href);
 
 // INSTALL
 // Save all required application files.
@@ -69,6 +83,8 @@ self.addEventListener('install', event => {
           })
         )
       );
+
+      await Promise.allSettled(MEDIA_URLS.map(url => cache.add(new Request(url, {cache: 'reload'}))));
 
       console.log(
         'STRYVEX offline files installed:',
@@ -131,6 +147,21 @@ self.addEventListener('fetch', event => {
       const cache = await caches.open(CACHE_NAME);
       const asset = url.pathname === widgetRoot.pathname ? new URL('index.html', widgetRoot) : url;
       return (await cache.match(asset.href, {ignoreSearch:true})) || fetch(request);
+    })());
+    return;
+  }
+
+  // Serve the full cached file to the guide (including after an offline restart).
+  if (MEDIA_URLS.includes(url.href)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(url.href);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.status === 200) {
+        try { await cache.put(url.href, response.clone()); } catch { /* Storage full */ }
+      }
+      return response;
     })());
     return;
   }

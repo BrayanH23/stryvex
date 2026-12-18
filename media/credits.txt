@@ -1,0 +1,62 @@
+Workout photos • Unsplash License https://unsplash.com/license
+1: https://images.unsplash.com/photo-1517836357463-d25dfeac3438
+3: https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e
+14: https://images.unsplash.com/photo-1574680096145-d05b474e2155
+17: https://images.unsplash.com/photo-1581009137042-c552e485697a
+18: https://images.unsplash.com/photo-1605296867304-46d5465a13f1
+23: https://images.unsplash.com/photo-1599058917212-d750089bc07e
+
+Exercise photo pairs • Free Exercise DB (Unlicense)
+https://github.com/yuhonas/free-exercise-db
+
+26 Arnold_Dumbbell_Press
+52 Barbell_Hip_Thrust
+85 Bent_Over_Two-Dumbbell_Row
+109 Butt_Lift_Bridge
+113 Cable_Crunch
+182 Concentration_Curls
+193 Dead_Bug
+223 Dumbbell_Bench_Press
+225 Dumbbell_Bicep_Curl
+227 Dumbbell_Floor_Press
+229 Dumbbell_Incline_Row
+241 Dumbbell_Rear_Lunge
+244 Dumbbell_Seated_One-Leg_Calf_Raise
+245 Dumbbell_Shoulder_Press
+299 Front_Two-Dumbbell_Raise
+304 Goblet_Squat
+311 Hammer_Curls
+343 Incline_Dumbbell_Curl
+346 Incline_Dumbbell_Press
+381 Kettlebell_One-Legged_Deadlift
+449 Lying_Dumbbell_Tricep_Extension
+490 One-Arm_Dumbbell_Row
+546 Plank
+575 Pushups
+595 Reverse_Crunch
+596 Reverse_Flyes
+674 Side_Lateral_Raise
+742 Split_Squat_with_Dumbbells
+763 Standing_Dumbbell_Calf_Raise
+767 Standing_Dumbbell_Triceps_Extension
+800 Stiff-Legged_Dumbbell_Deadlift
+835 Tricep_Dumbbell_Kickback
+
+Exercise videos by Goulart via wger, CC BY-SA 4.0. Trimmed, muted and compressed versions here licensed under the same terms.
+https://creativecommons.org/licenses/by-sa/4.0/
+80 front-raise https://wger.de/media/exercise-video/256/c45375e3-e0a6-4d1b-ac0d-0364c97e399f.mp4
+96 single-arm-row https://wger.de/media/exercise-video/81/e77555c7-8165-44c9-904d-2007471d8232.mp4
+98 bent-row https://wger.de/media/exercise-video/2669/812acc12-bc73-4fed-b00f-732c43dcf369.mp4
+155 split-squat https://wger.de/media/exercise-video/1706/b49070e3-e460-4ad5-be17-fbcaa13ba6e9.mp4
+180 romanian-deadlift https://wger.de/media/exercise-video/507/b683ff23-5eb7-4631-bd82-12ca7cd61165.mp4
+184 lateral-raise https://wger.de/media/exercise-video/348/db747ec0-6f38-4735-a0e4-5e5048a7536c.mp4
+185 reverse-fly https://wger.de/media/exercise-video/82/8a184f93-3097-4bb7-8abf-6902a9e609ae.mp4
+189 shoulder-press https://wger.de/media/exercise-video/567/ef747529-03d3-4cf1-8054-681b6913df44.mp4
+194 flat-press https://wger.de/media/exercise-video/75/9b11376f-ba10-4e74-b43d-fd22a077e960.mp4
+200 incline-press https://wger.de/media/exercise-video/537/e8987644-a057-43e4-a404-b9794dfe23ad.mp4
+224 biceps-curl https://wger.de/media/exercise-video/92/4b2bd6aa-6104-48c1-a7db-4a333dc2aff0.mp4
+227 hammer-curl https://wger.de/media/exercise-video/272/90caa959-13da-4620-94cb-d99212158bb8.mp4
+233 triceps-extension https://wger.de/media/exercise-video/211/51160514-031e-45ef-a526-385b7d76dfbd.mp4
+236 skull-crusher https://wger.de/media/exercise-video/245/aa9632d2-91b1-4d6a-a07e-926a312a93c6.mp4
+245 hip-thrust https://wger.de/media/exercise-video/294/77b99a16-da82-4236-8f1c-54d51e8b9d57.mp4
+248 triceps-kickback https://wger.de/media/exercise-video/655/da2fafdb-4925-4d70-87f4-55b9161e7423.mp4
